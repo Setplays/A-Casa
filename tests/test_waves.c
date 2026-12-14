@@ -52,8 +52,10 @@ int main(void) {
     e.grab=pull; grapple_update(&e,&w,&b,.015f); assert(!grapple_busy(&e));
     z=target(INFECTIOUS); a.z=.95f;
     enemies_update(&e,&w,&a,.01f); assert(a.infected && e.health==100 && !grapple_busy(&e));
-    a.infection_clock=0; b.z=1.1f;
-    assert(infection_tick(&e,&a,&b,&w,0,.01f) && b.infected && a.episodes==1);
+    a.infection_clock=2; b.z=1.1f;
+    assert(infection_tick(&e,&a,&b,&w,0,.01f) && infection_warning(&a) && !a.frenzy);
+    a.infection_clock=0;
+    assert(infection_tick(&e,&a,&b,&w,0,.01f) && !b.infected && a.episodes==1);
     assert(infection_tick(&e,&a,&b,&w,8,.01f));
     assert(!infection_tick(&e,&a,&b,&w,1,.01f));
     a.infection_clock=0; assert(infection_tick(&e,&a,&b,&w,9,.01f) && a.episodes==2);

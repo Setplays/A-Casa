@@ -134,7 +134,10 @@ int main(int argc,char **argv) {
     for(int i=0;i<5;i++) {
         enemies.zombies[i]=(Zombie){.kind=i,.state=Z_WALKING,.x=-2+i,.z=5.5f};
     }
-    game.infected=1; game.frenzy=1; game.episodes=1;
+    game.infected=1; game.infection_clock=1;
+    assert(grapple_view(&enemies,&game).pitch<-45);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    game.frenzy=1; game.frenzy_age=.5f; game.episodes=1;
     display(); assert(glGetError()==GL_NO_ERROR);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");

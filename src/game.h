@@ -27,7 +27,7 @@ typedef struct {
     int ammo_taken[4];
     int weapon, owned, wallet, clips[WEAPONS], stock[WEAPONS];
     int infected, episodes, frenzy, taps, torn;
-    float infection_clock;
+    float infection_clock, frenzy_age;
 
 } Game;
 int game_equip(Game *g,int weapon);

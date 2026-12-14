@@ -76,36 +76,50 @@ void loot_collect(Enemies *e,Game *g) {
         if(!(drop->cash||drop->vaccine) || hypotf(drop->x-g->x,drop->z-g->z)>.85f) continue;
         g->wallet+=drop->cash; drop->cash=0;
         if(g->infected && drop->vaccine) {
-            g->infected=g->episodes=g->frenzy=g->taps=0; g->infection_clock=0; drop->vaccine=0;
+            g->infected=g->episodes=g->frenzy=g->taps=0; g->infection_clock=g->frenzy_age=0; drop->vaccine=0;
         }
     }
 }
 static int clear_segment(const World *,float,float,float,float,float);
 static void choose_direction(Enemies *,const World *,const Game *,Zombie *);
+int infection_warning(const Game *g) {
+    return g->infected && !g->frenzy && g->infection_clock<=INFECTION_WARNING_SECONDS;
+}
+
+float infection_warning_pose(const Game *g) {
+    float t=clampf((INFECTION_WARNING_SECONDS-g->infection_clock)/.48f,0,1);
+    return t*t*(3-2*t);
+}
+
 int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt) {
     if(!g->infected) return 0;
     if(!g->frenzy) {
         g->infection_clock=fmaxf(0,g->infection_clock-dt);
-        if(g->infection_clock>0) return 0;
-        g->frenzy=1; g->taps=0;
+        if(g->infection_clock>0) {
+            if(!infection_warning(g)) return 0;
+            g->reloading=0; g->reload_left=g->flash_left=0;
+            game_update(g,world,dt,0,0,0);
+            return 1;
+        }
+        g->frenzy=1; g->taps=0; g->frenzy_age=0; g->pitch=0;
+        g->reloading=0; g->reload_left=g->flash_left=0;
         if(g->episodes<1000000) g->episodes++;
     }
     int threshold=6+3*g->episodes;
     if(taps>(unsigned)(threshold-g->taps)) taps=(unsigned)(threshold-g->taps);
     g->taps+=(int)taps;
     if(g->taps>=threshold) {
-        g->frenzy=0; g->infection_clock=27; g->taps=0;
+        g->frenzy=0; g->infection_clock=27; g->taps=0; g->frenzy_age=0;
         return 0;
     }
+    g->frenzy_age+=dt;
     float movement=0;
-    if(other && !other->infected) {
+    if(other) {
         float dx=other->x-g->x,dz=other->z-g->z,dist=hypotf(dx,dz);
-        float o[]={g->x,g->y,g->z};
-        float d[]={dist>0?dx/dist:0,0,dist>0?dz/dist:0};
-        if(dist<1.04f && world_ray(world,o,d,dist+.05f)>=dist) {
-            other->infected=1; other->infection_clock=22;
-        } else if(dist<10 && clear_segment(world,g->x,g->z,other->x,other->z,.34f)) {
-            g->yaw=atan2f(dz,dx)*180/PI; movement=.68f; g->infection_clock=0;
+        if(dist<=12 && clear_segment(world,g->x,g->z,other->x,other->z,PLAYER_RADIUS)) {
+            if(dist>.85f) movement=VIRAL_RUN_SPEED/5.0f;
+            if(dist>.01f) g->yaw=atan2f(dz,dx)*180/PI;
+            g->infection_clock=0;
         } else {
             g->infection_clock=fmaxf(0,g->infection_clock-dt);
             if(g->infection_clock==0) {
@@ -118,7 +132,7 @@ int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,flo
                 } else g->infection_clock=.12f;
                 e->nav_left=0;
             }
-            if(g->infection_clock>.12f) movement=.68f;
+            if(g->infection_clock>.12f) movement=VIRAL_RUN_SPEED/5.0f;
         }
     }
     game_update(g,world,dt,movement,0,0);
@@ -399,7 +413,7 @@ static float tether_ray(const Zombie *z,const float o[3],const float d[3],float 
     return limit;
 }
 HitRegion enemies_fire(Enemies *e,Game *g,const World *w) {
-    if(e->health<=0||g->frenzy||grapple_busy(e)||!game_shoot(g)) return HIT_NONE;
+    if(e->health<=0||g->frenzy||infection_warning(g)||grapple_busy(e)||!game_shoot(g)) return HIT_NONE;
     static const float spread[4][2]={{-.015f,-.013f},{.019f,-.010f},{-.023f,.019f},{.014f,.021f}};
     HitRegion result=HIT_NONE;
     int count=g->weapon==SHOTGUN?4:1;
@@ -545,7 +559,7 @@ void enemies_update(Enemies *e,const World *w,Game *g,float dt) {
         vx/=len; vz/=len; float yaw=atan2f(vx,vz)*180/PI;
         float speed=z->state==Z_CRAWLING?.62f:1.5f;
         if(z->state!=Z_CRAWLING) {
-            if(z->kind==VIRAL) speed=z->legs?2.3f:4.1f;
+            if(z->kind==VIRAL) speed=z->legs?2.3f:VIRAL_RUN_SPEED;
             else if(z->kind==MUSCLE) speed=.95f;
             else if(z->kind==SLIME) speed=1.25f;
         }

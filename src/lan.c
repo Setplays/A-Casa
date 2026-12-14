@@ -58,7 +58,7 @@ static void number(Wire *w,float *value) {
     }
 }
 
-enum { INPUT_SIGNATURE=0x41430401u, SNAPSHOT_SIGNATURE=0x41430402u, FULL_SIGNATURE=0x41430403u };
+enum { INPUT_SIGNATURE=0x41430501u, SNAPSHOT_SIGNATURE=0x41430502u, FULL_SIGNATURE=0x41430503u };
 
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
@@ -71,11 +71,11 @@ static void wire_game(Wire *w,Game *g) {
     I(g->magazine); I(g->reserve); I(g->reloading);
     for(int j=0;j<MAX_HOUSES;j++) I(g->ammo_taken[j]);
     I(g->weapon); I(g->owned); I(g->wallet);
-    I(g->infected); I(g->frenzy); I(g->torn); I(g->episodes); I(g->taps); F(g->infection_clock);
+    I(g->infected); I(g->frenzy); I(g->torn); I(g->episodes); I(g->taps); F(g->infection_clock); F(g->frenzy_age);
     if(g->weapon<0||g->weapon>=WEAPONS) w->valid=0;
 }
 static void wire_grab(Wire *w,Grapple *q) {
-    I(q->state); I(q->owner); I(q->taps); F(q->age); F(q->pulse); F(q->blood);
+    I(q->state); I(q->owner); I(q->taps); I(q->attacker); F(q->age); F(q->pulse); F(q->blood);
 }
 static LanPlayer player_state(const Enemies *e) {
     return (LanPlayer){e->grab,e->health,e->last_headshot,e->feedback,e->hurt};
@@ -99,6 +99,7 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e) {
         I(m->player.health); I(m->player.last_headshot);
         F(m->player.feedback); F(m->player.hurt);
         wire_grab(w,&m->player.grab);
+        if(m->player.grab.attacker<0 || m->player.grab.attacker>LAN_PLAYERS) w->valid=0;
         I(m->drag_owner); I(m->reviver); F(m->revive_progress);
         if(m->drag_owner<0 || m->drag_owner>LAN_PLAYERS ||
            m->reviver<0 || m->reviver>LAN_PLAYERS) w->valid=0;
@@ -298,6 +299,7 @@ static void drop_guest(Lan *l,Enemies *e,int slot) {
     for(int i=0;i<LAN_PLAYERS;i++) {
         LanMember *body=&l->members[i];
         if(body->drag_owner==slot+1 || body->reviver==slot+1) clear_rescue(body);
+        if(body->player.grab.attacker==slot+1) grapple_cancel_player(&body->player.grab);
     }
 }
 
@@ -349,15 +351,16 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
         apply_input(&p->incoming,i);
         l->members[slot].active=1;
     } else if(l->role==LAN_GUEST && signature==SNAPSHOT_SIGNATURE) {
-        int was_held=grapple_busy(e)||g->frenzy;
+        int was_held=grapple_busy(e)||g->frenzy||infection_warning(g);
         wire_snapshot(&w,l,0,world,e);
         if(!w.valid || w.pos!=size) return PEER_INVALID;
         const LanMember *local=&l->members[l->slot];
         *g=local->game; use_player(e,local->player);
-        if(!l->ready || (was_held&&!grapple_busy(e)&&!g->frenzy)) {
+        int held=grapple_busy(e)||g->frenzy||infection_warning(g);
+        if(!l->ready || (was_held&&!held)) {
             l->aim_yaw=g->yaw; l->aim_pitch=g->pitch;
         }
-        if(!grapple_busy(e) && !g->frenzy) {
+        if(!held) {
             g->yaw=l->aim_yaw; g->pitch=l->aim_pitch;
         }
         l->ready=1;
@@ -455,13 +458,17 @@ static void player_step(Enemies *e,World *w,Game *g,Game *other,const LanInput *
     if(e->health>0) {
         if(e->wave.enabled) loot_collect(e,g);
         if(!grapple_busy(e)) {
-            if(infection_tick(e,g,other,w,i->interact,dt)) return;
+            int was_frenzied=g->frenzy;
+            if(infection_tick(e,g,other,w,i->interact,dt)) {
+                grapple_update(e,w,g,dt);
+                return;
+            }
             if(i->buy && e->wave.rest>0) game_buy(g,(int)i->buy-1);
             if(i->equip) game_equip(g,(int)i->equip-1);
             g->yaw=i->yaw; g->pitch=i->pitch;
             if(i->actions&LAN_RELOAD) game_reload(g);
             if((i->actions&LAN_FIRE) || ((i->actions&LAN_AUTO_FIRE) && g->weapon==RIFLE)) enemies_fire(e,g,w);
-            if(i->interact) game_interact(g,w);
+            if(i->interact && !was_frenzied) game_interact(g,w);
             game_update(g,w,dt,i->forward,i->side,(i->actions&LAN_JUMP)!=0);
         } else {
             for(unsigned tap=0;tap<i->interact;tap++) {
@@ -520,7 +527,7 @@ int lan_dragged_body(const Lan *l,int rescuer) {
 static void revive_player(Game *body,LanPlayer *player) {
     *player=(LanPlayer){.health=50,.grab={.owner=-1,.cooldown=3}};
     body->y=EYE_HEIGHT; body->vy=0; body->grounded=1;
-    body->torn=body->frenzy=body->taps=0;
+    body->torn=body->frenzy=body->taps=0; body->frenzy_age=0;
     if(body->infected) body->infection_clock=fmaxf(5,body->infection_clock);
 }
 
@@ -536,7 +543,7 @@ static void drag_body(Game *body,const Game *player,const World *w,float dt) {
 
 static int can_rescue(const LanMember *m) {
     return m->active && m->player.health>0 &&
-           m->player.grab.state==GRAB_NONE && !m->game.frenzy;
+           m->player.grab.state==GRAB_NONE && !m->game.frenzy && !infection_warning(&m->game);
 }
 
 static void rescue_step(Lan *l,const World *w,LanInput inputs[],float dt) {
@@ -593,17 +600,53 @@ static void rescue_step(Lan *l,const World *w,LanInput inputs[],float dt) {
     }
 }
 
-static Game *infection_target(Lan *l,int slot) {
+int lan_grabbed_player(const Lan *l,int attacker) {
+    for(int i=0;i<LAN_PLAYERS;i++)
+        if(l->members[i].active && l->members[i].player.grab.attacker==attacker+1) return i;
+    return -1;
+}
+
+static int infection_target(const Lan *l,int slot) {
+    if(lan_grabbed_player(l,slot)>=0) return -1;
     const Game *source=&l->members[slot].game;
-    Game *target=NULL;
+    int target=-1;
     float best=INFINITY;
     for(int i=0;i<LAN_PLAYERS;i++) {
-        LanMember *m=&l->members[i];
-        if(i==slot || !m->active || m->player.health<=0 || m->game.infected) continue;
+        const LanMember *m=&l->members[i];
+        if(i==slot || !m->active || m->player.health<=0 || m->game.frenzy ||
+           m->player.grab.state!=GRAB_NONE || m->player.grab.cooldown>0) continue;
         float distance=hypotf(source->x-m->game.x,source->z-m->game.z);
-        if(distance<best) { best=distance; target=&m->game; }
+        if(distance<best) { best=distance; target=i; }
     }
     return target;
+}
+
+static void update_player_grabs(Lan *l,const World *w,Enemies *e,float dt) {
+    for(int i=0;i<LAN_PLAYERS;i++) {
+        LanMember *victim=&l->members[i];
+        if(!victim->active || !victim->player.grab.attacker) continue;
+        LanMember *captor=&l->members[victim->player.grab.attacker-1];
+        int holding=captor->active && captor->player.health>0 && captor->player.grab.state==GRAB_NONE;
+        use_player(e,victim->player);
+        grapple_update_player(e,w,&victim->game,holding?&captor->game:NULL,dt);
+        victim->player=player_state(e);
+    }
+    for(int i=0;i<LAN_PLAYERS;i++) {
+        LanMember *captor=&l->members[i];
+        if(!captor->active || captor->player.health<=0 || !captor->game.frenzy ||
+           captor->player.grab.state!=GRAB_NONE) continue;
+        int target=infection_target(l,i);
+        if(target<0) continue;
+        LanMember *victim=&l->members[target];
+        use_player(e,victim->player);
+        if(grapple_try_player(e,w,&victim->game,&captor->game,i)) {
+            victim->player=player_state(e);
+            for(int j=0;j<LAN_PLAYERS;j++) {
+                LanMember *body=&l->members[j];
+                if(body->drag_owner==target+1 || body->reviver==target+1) clear_rescue(body);
+            }
+        }
+    }
 }
 
 /* A horda usa o campo de navegacao do jogador vivo mais proximo de um zumbi. */
@@ -613,8 +656,9 @@ static int enemy_target(const Lan *l,const Enemies *e) {
     for(int i=0;i<LAN_PLAYERS;i++) {
         const LanMember *m=&l->members[i];
         if(!m->active) continue;
-        if(m->player.grab.state!=GRAB_NONE && m->player.grab.state!=GRAB_DEAD) return -1;
-        if(m->player.health<=0) continue;
+        if(m->player.grab.state!=GRAB_NONE && m->player.grab.state!=GRAB_DEAD &&
+           !m->player.grab.attacker) return -1;
+        if(m->player.health<=0 || m->player.grab.attacker || lan_grabbed_player(l,i)>=0) continue;
         if(target<0) target=i;
         for(int j=0;j<MAX_ZOMBIES;j++) {
             const Zombie *z=&e->zombies[j];
@@ -635,7 +679,8 @@ static void update_players(Lan *l,World *w,Enemies *e,const LanInput inputs[],fl
         if(!m->active) continue;
         if(i) memcpy(m->game.ammo_taken,shared_ammo,sizeof m->game.ammo_taken);
         use_player(e,m->player);
-        player_step(e,w,&m->game,infection_target(l,i),&inputs[i],dt);
+        int target=m->game.infected?infection_target(l,i):-1;
+        player_step(e,w,&m->game,target>=0?&l->members[target].game:NULL,&inputs[i],dt);
         m->player=player_state(e);
         if(i) memcpy(shared_ammo,m->game.ammo_taken,sizeof m->game.ammo_taken);
         for(int j=0;j<w->house_count;j++) {
@@ -693,6 +738,7 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
     wave_tick(e,players,LAN_PLAYERS,votes,dt);
     rescue_step(l,world,inputs,dt);
     update_players(l,world,e,inputs,dt);
+    update_player_grabs(l,world,e,dt);
 
     int target=enemy_target(l,e);
     if(target>=0) {

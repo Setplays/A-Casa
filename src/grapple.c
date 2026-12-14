@@ -14,6 +14,12 @@ static int free_path(const World *w,float x,float z,float nx,float nz,float radi
     for(int i=0;i<=n;i++) if(world_blocked(w,x+dx*i/n,z+dz*i/n,radius)) return 0;
     return 1;
 }
+static void start_grapple(Grapple *q,const Game *g,float dx,float dz,float distance,float pitch) {
+    *q=(Grapple){.state=GRAB_ENTER,.owner=-1,.start_yaw=g->yaw,.start_pitch=g->pitch,
+        .target_yaw=atan2f(dz,dx)*180/PI,.target_pitch=pitch,
+        .away_x=dx/distance,.away_z=dz/distance};
+}
+
 int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
     if(grapple_busy(e)||e->grab.cooldown>0||e->health<=0||!g->grounded ||
        index<0||index>=MAX_ZOMBIES) return 0;
@@ -38,12 +44,9 @@ int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
         z->x=nx; z->z=nz; dx=nx-g->x; dz=nz-g->z; dist=hypotf(dx,dz);
     }
     if(z->state==Z_CRAWLING) z->crippled=1;
-    Grapple *q=&e->grab; *q=(Grapple){0}; q->state=GRAB_ENTER; q->owner=index;
-    q->start_yaw=g->yaw; q->start_pitch=g->pitch;
-    q->target_yaw=atan2f(dz,dx)*180/PI;
-    /* Rastejantes erguem o tronco durante o agarre, preservando pernas feridas. */
-    q->target_pitch=z->crippled||z->state==Z_CRAWLING?-8:3;
-    q->away_x=dx/dist; q->away_z=dz/dist;
+    Grapple *q=&e->grab;
+    start_grapple(q,g,dx,dz,dist,z->crippled||z->state==Z_CRAWLING?-8:3);
+    q->owner=index;
     z->yaw=atan2f(-dx,-dz)*180/PI; z->dir_x=z->dir_z=0;
     z->held=z->kind==SLIME?2:1;
     z->severed=z->rescue_hits=0;
@@ -52,6 +55,73 @@ int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
         z->tether_x=g->x; z->tether_y=g->y-.45f; z->tether_z=g->z;
     }
     return 1;
+}
+int grapple_try_player(Enemies *e,const World *w,const Game *victim,Game *attacker,int slot) {
+    if(e->health<=0 || grapple_busy(e) || e->grab.cooldown>0 || victim->frenzy ||
+       !victim->grounded || !attacker->grounded || !attacker->frenzy) return 0;
+    float dx=attacker->x-victim->x,dz=attacker->z-victim->z;
+    float dist=hypotf(dx,dz);
+    if(dist>1.15f || !free_path(w,victim->x,victim->z,attacker->x,attacker->z,.06f)) return 0;
+    if(dist<.83f) {
+        if(dist<.01f) {
+            float angle=victim->yaw*PI/180;
+            dx=cosf(angle); dz=sinf(angle); dist=1;
+        }
+        float x=victim->x+dx/dist*.88f, z=victim->z+dz/dist*.88f;
+        if(!free_path(w,attacker->x,attacker->z,x,z,PLAYER_RADIUS)) return 0;
+        attacker->x=x; attacker->z=z;
+    }
+    start_grapple(&e->grab,victim,dx,dz,dist,3);
+    e->grab.attacker=slot+1;
+    attacker->yaw=atan2f(-dz,-dx)*180/PI;
+    return 1;
+}
+
+void grapple_cancel_player(Grapple *grab) {
+    *grab=(Grapple){.owner=-1,.cooldown=4};
+}
+
+void grapple_update_player(Enemies *e,const World *w,Game *victim,Game *attacker,float dt) {
+    Grapple *q=&e->grab;
+    if(!q->attacker) return;
+    if(!attacker || !attacker->frenzy || e->health<=0) {
+        grapple_cancel_player(q);
+        return;
+    }
+    q->age+=dt;
+    switch(q->state) {
+    case GRAB_ENTER: {
+        float t=smooth(q->age/GRAB_ENTER_SECONDS);
+        victim->yaw=lerp_angle(q->start_yaw,q->target_yaw,t);
+        victim->pitch=q->start_pitch+(q->target_pitch-q->start_pitch)*t;
+        if(q->age>=GRAB_ENTER_SECONDS) { q->state=GRAB_MASH; q->age=0; }
+        break;
+    }
+    case GRAB_MASH:
+        if(q->age>=QTE_SECONDS) { q->state=GRAB_BITE; q->age=0; }
+        break;
+    case GRAB_PUNCH:
+        if(q->age>=GRAB_PUNCH_SECONDS) { q->state=GRAB_PUSH; q->age=0; }
+        break;
+    case GRAB_PUSH: {
+        float x=attacker->x+q->away_x*3.2f*dt, z=attacker->z+q->away_z*3.2f*dt;
+        if(free_path(w,attacker->x,attacker->z,x,z,PLAYER_RADIUS)) {
+            attacker->x=x; attacker->z=z;
+        }
+        if(q->age>=GRAB_PUSH_SECONDS) grapple_cancel_player(q);
+        break;
+    }
+    case GRAB_BITE:
+        if(q->age>=GRAB_BITE_SECONDS) {
+            if(!victim->infected) { victim->infected=1; victim->infection_clock=22; }
+            e->hurt=.35f;
+            grapple_cancel_player(q);
+        }
+        break;
+    default:
+        grapple_cancel_player(q);
+        break;
+    }
 }
 void grapple_input(Enemies *e,int down) {
     Grapple *q=&e->grab;
@@ -76,7 +146,7 @@ static void push_zombie(Enemies *e,const World *w,Zombie *z,float dx,float dz) {
 void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
     dt=clampf(dt,0,.02f); Grapple *q=&e->grab;
     q->cooldown=fmaxf(0,q->cooldown-dt); q->pulse=fmaxf(0,q->pulse-dt);
-    if(!grapple_animating(e)) return;
+    if(!grapple_animating(e)||q->attacker) return;
     if(q->owner<0||q->owner>=MAX_ZOMBIES) { q->state=GRAB_NONE; return; }
     Zombie *z=&e->zombies[q->owner];
     if((q->state!=GRAB_FALL && e->health>0 && z->severed) ||
@@ -144,7 +214,14 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
 PlayerView grapple_view(const Enemies *e,const Game *g) {
     const Grapple *q=&e->grab;
     PlayerView v={g->x,g->y,g->z,g->yaw,g->pitch,0};
-    if(q->state==GRAB_MASH||q->state==GRAB_ENTER) {
+    if(q->state==GRAB_NONE && infection_warning(g)) {
+        float pose=infection_warning_pose(g);
+        v.pitch=g->pitch+(-55-g->pitch)*pose;
+        v.roll=sinf(g->infection_clock*15)*1.8f*pose;
+    } else if(q->state==GRAB_NONE && g->frenzy) {
+        v.pitch=-55*(1-smooth(g->frenzy_age/.25f));
+        v.roll=sinf(g->bob)*1.4f;
+    } else if(q->state==GRAB_MASH||q->state==GRAB_ENTER) {
         float strength=q->state==GRAB_MASH?1:clampf(q->age/GRAB_ENTER_SECONDS,0,1);
         v.yaw+=sinf(q->age*23)*.65f*strength;
         v.pitch+=sinf(q->age*31)*.6f*strength; v.roll=sinf(q->age*19)*1.2f*strength;

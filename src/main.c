@@ -133,7 +133,8 @@ static void hud(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,width,0,height);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
-    if(!grapple_busy(&enemies)) {
+    int unarmed=game.frenzy || infection_warning(&game);
+    if(!grapple_busy(&enemies) && !unarmed) {
     float scale=height/720.0f,bx=width/2+sinf(game.bob)*10*scale;
     float drop=game.reloading?sinf((1-game.reload_left/weapons[game.weapon].reload)*PI)*110:0;
     float by=40+(fabsf(cosf(game.bob))*6+(game.flash_left>0?12:0)-drop)*scale;
@@ -162,11 +163,11 @@ static void hud(void) {
     char line[160]; snprintf(line,sizeof line,"%s  |  MUNICAO %02d/%02d    RESERVA %03d    %s",
         weapons[game.weapon].name,game.magazine,weapons[game.weapon].capacity,game.reserve,
         game.reloading?"RECARREGANDO...":game.magazine==0?"[R] RECARREGAR":"");
-    glColor3f(.92f,.78f,.41f); text(18,15,line);
+    glColor3f(.92f,.78f,.41f); text(18,15,unarmed?"MAOS VAZIAS":line);
     glColor3f(.9f,.9f,.8f); text(18,height-24,"A Casa");
     if(lan.role) text(18,height-105,lan.status);
-    if(!grapple_busy(&enemies) && game_near_door(&game,&world)>=0) text(width/2-110,height/2+30,"[E] Abrir / fechar porta");
-    if(game.reloading && !grapple_busy(&enemies)) {
+    if(!unarmed && !grapple_busy(&enemies) && game_near_door(&game,&world)>=0) text(width/2-110,height/2+30,"[E] Abrir / fechar porta");
+    if(!unarmed && game.reloading && !grapple_busy(&enemies)) {
         rect(width/2-80,height/2-36,160,6,.16f,.16f,.16f);
         rect(width/2-80,height/2-36,160*(1-game.reload_left/weapons[game.weapon].reload),6,.88f,.65f,.23f);
     }
@@ -192,6 +193,7 @@ static void hud(void) {
     if(game.infected) {
         glColor3f(1,.43f,.37f);
         if(game.frenzy) snprintf(line,sizeof line,"SURTO - APERTE [E] %d/%d",game.taps,6+3*game.episodes);
+        else if(infection_warning(&game)) snprintf(line,sizeof line,"SURTO IMINENTE | %.1fs",game.infection_clock);
         else snprintf(line,sizeof line,"INFECTADO | PROXIMO SURTO %.0fs",ceilf(game.infection_clock));
         text(width/2-145,85,line);
         if(game.frenzy) {
@@ -245,7 +247,7 @@ static void hud(void) {
             revive_progress=body->revive_progress;
         } else
             text(width/2-148,height/2-17,lan.role==LAN_GUEST?"Aguarde o anfitriao reiniciar | [Q] Sair":"[T] Reiniciar   |   [Q] Sair");
-    } else if(enemies.health>0 && !grapple_busy(&enemies) && !game.frenzy && lan.ready) {
+    } else if(enemies.health>0 && !grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game) && lan.ready) {
         int dragged=lan_dragged_body(&lan,lan.slot);
         int target=lan_rescue_target(&lan,&world,&game);
         glColor3f(1,.84f,.57f);
@@ -296,24 +298,40 @@ static void draw_teammate(int slot) {
     glPushMatrix();
     glTranslatef(g->x,g->y-EYE_HEIGHT,g->z);
     glRotatef(90-g->yaw,0,1,0);
+    float pose=infection_warning(g)?infection_warning_pose(g):0;
+    int unarmed=g->frenzy || infection_warning(g);
+    int holding=g->frenzy && lan_grabbed_player(&lan,slot)>=0;
+    float head_y=1.73f-.12f*pose, head_z=.18f*pose;
     cube(0,1.25f,0,.62f,.65f,.35f,color[0],color[1],color[2]);
     cube(0,1.29f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
     cube(0,1.09f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
     for(int j=-1;j<=1;j++) cube(j*.16f,1.06f,.24f,.12f,.16f,.05f,.26f,.31f,.32f);
     for(int side=-1;side<=1;side+=2) {
         cube(side*.33f,1.38f,0,.18f,.24f,.28f,.14f,.34f,.53f);
-        cube(side*.30f,1.23f,.23f,.14f,.14f,.34f,.29f,.43f,.55f);
-        cube(side*.28f,1.24f,.43f,.12f,.13f,.12f,.76f,.58f,.42f);
+        if(pose>0) {
+            cube(side*.33f,1.48f,.19f,.14f,.30f,.16f,.29f,.43f,.55f);
+            cube(side*.23f,head_y,.17f,.12f,.16f,.14f,.76f,.58f,.42f);
+        } else {
+            float swing=g->frenzy&&!holding?sinf(g->bob+side*PI/2)*.13f:0;
+            float reach=holding?.19f:0;
+            cube(side*.30f,1.23f+swing,.23f+reach,.14f,.14f,.34f,.29f,.43f,.55f);
+            cube(side*.28f,1.24f+swing,.43f+reach,.12f,.13f,.12f,.76f,.58f,.42f);
+        }
         cube(side*.16f,.12f,.05f,.25f,.23f,.36f,.12f,.15f,.15f);
     }
-    cube(0,1.73f,0,.36f,.36f,.36f,.78f,.61f,.42f);
-    cube(0,1.89f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
-    cube(0,1.82f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
-    if(g->infected) cube(0,1.74f,.185f,.32f,.10f,.025f,.45f,.60f,.22f);
+    glPushMatrix();
+    glTranslatef(0,head_y,head_z); glRotatef(36*pose,1,0,0);
+    cube(0,0,0,.36f,.36f,.36f,.78f,.61f,.42f);
+    cube(0,.16f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
+    cube(0,.09f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
+    if(g->infected) cube(0,.01f,.185f,.32f,.10f,.025f,.45f,.60f,.22f);
+    glPopMatrix();
     cube(-.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
     cube(.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
-    cube(.12f,1.36f,.35f,.35f,.15f,.53f,.23f,.25f,.28f);
-    if(g->flash_left>0) cube(.12f,1.36f,.67f,.18f,.18f,.16f,1,.72f,.18f);
+    if(!unarmed) {
+        cube(.12f,1.36f,.35f,.35f,.15f,.53f,.23f,.25f,.28f);
+        if(g->flash_left>0) cube(.12f,1.36f,.67f,.18f,.18f,.16f,1,.72f,.18f);
+    }
     glPopMatrix();
 }
 static void display(void) {
@@ -329,7 +347,10 @@ static void display(void) {
         if(i!=lan.slot && lan.members[i].active) draw_teammate(i);
     draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
     if(screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP) {
-        draw_grapple_hands(&enemies,(float)width/height); hud();
+        if(grapple_busy(&enemies)) draw_grapple_hands(&enemies,(float)width/height);
+        else if(enemies.health>0 && (game.frenzy || infection_warning(&game)))
+            draw_infection_hands(&game,(float)width/height,lan_grabbed_player(&lan,lan.slot)>=0);
+        hud();
     }
     if(screen!=PLAY) menu_draw();
     glutSwapBuffers();
@@ -446,7 +467,7 @@ static void key_down(unsigned char key,int x,int y) {
         if(key=='r') i->actions|=LAN_RELOAD;
         if(key=='g' && lan.role) i->actions|=LAN_DRAG;
         if(key==' ') i->actions|=LAN_JUMP;
-        if(lan.role!=LAN_GUEST && !grapple_busy(&enemies) && !game.frenzy) {
+        if(lan.role!=LAN_GUEST && !grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
             if(key=='c') game.chimney=0;
             if(key=='f') puff();
         }
@@ -465,7 +486,7 @@ static void key_up(unsigned char key,int x,int y) {
 static void mouse_move(int x,int y) {
     pointer_x=x; pointer_y=y;
     if(!locked || screen!=PLAY || (x==width/2 && y==height/2)) return;
-    if(!grapple_busy(&enemies) && !game.frenzy) {
+    if(!grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
         game.yaw=fmodf(game.yaw+(x-width/2)*(.0015f*sensitivity),360);
         game.pitch=clampf(game.pitch+(height/2-y)*(.0015f*sensitivity),-85,85);
         if(lan.role==LAN_GUEST) { lan.aim_yaw=game.yaw; lan.aim_pitch=game.pitch; }
@@ -482,7 +503,7 @@ static void mouse_click(int button,int state,int x,int y) {
     }
     if(enemies.health<=0) return;
     if(!locked) { capture(1); return; }
-    if(!grapple_busy(&enemies) && !game.frenzy) {
+    if(!grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
         fire_held=1;
         if(lan.role==LAN_HOST || (enemies.wave.enabled && !lan.role)) local_input.actions|=LAN_FIRE;
         else if(lan.role==LAN_GUEST) { if(lan.ready) lan.outgoing.actions|=LAN_FIRE; }

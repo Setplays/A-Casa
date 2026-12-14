@@ -56,6 +56,7 @@ int lan_valid_ipv4(const char *text);
 size_t lan_local_ipv4(char (*addresses)[16],size_t capacity);
 void lan_poll(Lan *lan, Game *game, World *world, Enemies *enemies, float dt);
 int lan_rescue_target(const Lan *lan, const World *world, const Game *player);
+int lan_grabbed_player(const Lan *lan, int attacker);
 int lan_dragged_body(const Lan *lan, int rescuer);
 void lan_host_step(Lan *lan, Game *host, World *world, Enemies *enemies,
                    const LanInput *input, float dt);

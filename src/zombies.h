@@ -4,6 +4,8 @@
 #define MAX_ZOMBIES 32
 #define MAX_LOOT 96
 #define WAVE_BREAK 60.f
+#define INFECTION_WARNING_SECONDS 2.f
+#define VIRAL_RUN_SPEED 4.1f
 #define MAX_DIRT 384
 #define NAV_SIZE 149
 #define NAV_CELLS (NAV_SIZE*NAV_SIZE)
@@ -35,7 +37,7 @@ typedef enum { GRAB_NONE, GRAB_ENTER, GRAB_MASH, GRAB_PUNCH, GRAB_PUSH,
                GRAB_BITE, GRAB_FALL, GRAB_DEAD, GRAB_PULL } GrabState;
 typedef struct {
     GrabState state;
-    int owner,taps,key_held;
+    int owner,taps,key_held,attacker; /* attacker: slot do jogador + 1, ou zero */
     float age,cooldown,pulse,blood;
     float start_yaw,start_pitch,target_yaw,target_pitch,away_x,away_z;
 } Grapple;
@@ -54,6 +56,8 @@ typedef struct {
 } Enemies;
 void wave_start(Enemies *e);
 void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float dt);
+int infection_warning(const Game *g);
+float infection_warning_pose(const Game *g);
 int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt);
 void loot_collect(Enemies *e,Game *g);
 float zombie_size(const Zombie *z);

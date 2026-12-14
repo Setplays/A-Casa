@@ -17,12 +17,54 @@ static void limb(const float a[3],const float b[3],float width,float r,float g,f
     else if(dz<0) glRotatef(180,1,0,0);
     box(0,0,0,width,width,len,r,g,blue); glPopMatrix();
 }
-void draw_grapple_hands(const Enemies *e,float aspect) {
-    const Grapple *q=&e->grab; if(!grapple_busy(e)||q->state==GRAB_DEAD) return;
+static void begin_hands(float aspect) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluPerspective(65,aspect,.025,5);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
-    /* Viewmodel: maos desenhadas depois do mundo, sem sumirem dentro do captor. */
     glClear(GL_DEPTH_BUFFER_BIT); glEnable(GL_DEPTH_TEST); glDisable(GL_FOG);
+}
+static void end_hands(void) {
+    glEnable(GL_FOG); glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+}
+static void draw_hand(const float hand[3],float sign,int fist) {
+    box(hand[0],hand[1],hand[2],.15f,.11f,.17f,.72f,.51f,.35f);
+    for(int finger=0;finger<4;finger++) {
+        float x=hand[0]-.056f+finger*.037f;
+        box(x,hand[1]+(fist?.045f:.075f),hand[2]-(fist?.02f:.065f),
+            .031f,fist?.06f:.12f,.065f,.78f,.56f,.39f);
+    }
+    box(hand[0]-sign*.092f,hand[1]-.005f,hand[2]-.04f,.065f,.075f,.10f,.72f,.5f,.34f);
+    box(hand[0],hand[1]-.075f,hand[2]+.03f,.16f,.045f,.13f,.18f,.22f,.17f);
+}
+void draw_infection_hands(const Game *g,float aspect,int holding) {
+    int warning=infection_warning(g);
+    float pose=warning?infection_warning_pose(g):0;
+    begin_hands(aspect);
+    for(int i=0;i<2;i++) {
+        float sign=i?1:-1;
+        float swing=sinf(g->bob+i*PI)*.085f;
+        float hand[]={sign*.26f,-.35f+swing,-.67f+swing};
+        if(warning) {
+            hand[0]=sign*(.31f+.09f*pose);
+            hand[1]=-.82f+1.03f*pose+sinf(g->infection_clock*20+i)*.015f*pose;
+            hand[2]=-.65f+.06f*pose;
+        } else if(holding) {
+            hand[1]=-.13f; hand[2]=-.9f;
+        }
+        float shoulder[]={sign*.59f,-.71f,-.18f};
+        float elbow[]={sign*(.4f+.07f*pose),hand[1]-.26f,-.43f};
+        limb(shoulder,elbow,.19f,.13f,.19f,.14f);
+        limb(elbow,hand,.13f,.66f,.45f,.30f);
+        glPushMatrix();
+        glTranslatef(hand[0],hand[1],hand[2]);
+        glRotatef(sign*(18+45*pose),0,0,1);
+        draw_hand((float[3]){0,0,0},sign,0);
+        glPopMatrix();
+    }
+    end_hands();
+}
+void draw_grapple_hands(const Enemies *e,float aspect) {
+    const Grapple *q=&e->grab; if(!grapple_busy(e)||q->state==GRAB_DEAD) return;
+    begin_hands(aspect);
     int muscular=q->owner>=0 && q->owner<MAX_ZOMBIES && e->zombies[q->owner].kind==MUSCLE;
     float enter=q->state==GRAB_ENTER?clampf(q->age/GRAB_ENTER_SECONDS,0,1):1;
     for(int side=0;side<2;side++) {
@@ -54,17 +96,11 @@ void draw_grapple_hands(const Enemies *e,float aspect) {
         float elbow[]={sign*.39f,hand[1]-.23f,-.45f};
         limb(shoulder,elbow,.19f,.13f,.19f,.14f);
         limb(elbow,hand,.135f,.66f,.45f,.30f);
-        box(hand[0],hand[1],hand[2],.15f,.11f,.17f,.72f,.51f,.35f);
-        for(int finger=0;finger<4;finger++) {
-            float fx=hand[0]-.056f+finger*.037f;
-            box(fx,hand[1]+(fist?.045f:.075f),hand[2]-(fist?.02f:.065f),
-                .031f,fist?.06f:.12f,.065f,.78f,.56f,.39f);
-        }
-        box(hand[0]-sign*.092f,hand[1]-.005f,hand[2]-.04f,.065f,.075f,.10f,.72f,.5f,.34f);
-        box(hand[0],hand[1]-.075f,hand[2]+.03f,.16f,.045f,.13f,.18f,.22f,.17f);
+        draw_hand(hand,sign,fist);
     }
-    glEnable(GL_FOG); glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+    end_hands();
 }
+
 void draw_player_blood(const Enemies *e,const Game *g) {
     float b=e->grab.blood; if(b<=0) return;
     float a=g->yaw*PI/180,r=.25f+b*.65f;
@@ -119,7 +155,8 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
     float x=width*.5f-220,y=height*.22f;
     if(q->state==GRAB_ENTER||q->state==GRAB_MASH) {
         rect(x-12,y-10,464,113,.045f,.04f,.03f,.92f);
-        label(x+15,y+73,q->state==GRAB_ENTER?"O ZUMBI TE AGARROU!":"APERTE [E] REPETIDAMENTE PARA ESCAPAR");
+        label(x+15,y+73,q->state!=GRAB_ENTER?"APERTE [E] REPETIDAMENTE PARA ESCAPAR":
+                       q->attacker?"UM JOGADOR EM SURTO TE AGARROU!":"O ZUMBI TE AGARROU!");
         float progress=(float)q->taps/QTE_TAPS;
         rect(x,y+42,440,15,.19f,.17f,.12f,1);
         rect(x,y+42,440*progress,15,.76f,.64f,.22f,1);
@@ -130,7 +167,7 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
             q->state==GRAB_ENTER?QTE_SECONDS:fmaxf(0,QTE_SECONDS-q->age));
         label(x+30,y+1,s);
     } else {
-        const char *s=q->state==GRAB_PUNCH?"VOCE ESCAPOU!":q->state==GRAB_PUSH?"AFASTE-SE DO ZUMBI!":
+        const char *s=q->state==GRAB_PUNCH?"VOCE ESCAPOU!":q->state==GRAB_PUSH?"AFASTE-SE DO CAPTOR!":
                       q->state==GRAB_BITE?"ELE TE MORDEU!":"";
         if(*s) { rect(width*.5f-150,y,300,39,.06f,.035f,.025f,.8f);
             label(width*.5f-(float)18*(q->state==GRAB_PUSH?5.0f:4.0f),y+13,s); }

@@ -122,10 +122,36 @@ static void test_four_players(void) {
     a.x=6; a.z=8;
     for(int i=1;i<LAN_PLAYERS;i++) host.members[i].game.z=8;
     host.members[1].game.x=6.8f; host.members[2].game.x=9; host.members[3].game.x=10;
-    a.infected=1; a.infection_clock=0;
-    tick(15);
-    assert(b.infected && !extra_game[0].infected && !extra_game[1].infected);
-    a.infected=a.frenzy=0;
+    /* A camera baixa antes do surto. Correr e agarrar so comecam ao fim do aviso. */
+    a.x=4; a.infected=1; a.infection_clock=2;
+    int bullets=a.magazine;
+    keys.forward=1; keys.actions=LAN_FIRE;
+    tick(120);
+    assert(infection_warning(&a) && !a.frenzy && a.x==4 && a.magazine==bullets);
+    assert(grapple_view(&ea,&a).pitch < -45 && infection_warning(&guest.members[0].game));
+    assert(eb.grab.state==GRAB_NONE);
+    keys.forward=0;
+    tick(119);
+    assert(infection_warning(&a) && !a.frenzy);
+    tick(115);
+    keys.actions=0;
+    assert(a.frenzy && a.x>5 && a.magazine==bullets && eb.grab.state==GRAB_MASH);
+    assert(eb.grab.attacker==1 && !b.infected);
+    guest.outgoing.interact=QTE_TAPS;
+    tick(130);
+    assert(eb.grab.state==GRAB_NONE && !b.infected && eb.health==100);
+
+    /* Se o terceiro jogador falhar no QTE, a mordida o infecta sem derruba-lo. */
+    a.x=8.2f; a.z=8;
+    tick(120);
+    assert(extra_enemies[0].grab.state==GRAB_MASH && extra_enemies[0].grab.attacker==1);
+    assert(!extra_game[0].infected);
+    tick(540);
+    assert(extra_game[0].infected && extra_enemies[0].health==100);
+    keys.interact=9; tick(1); keys.interact=0; tick(20);
+    assert(!a.frenzy && extra_enemies[1].grab.state==GRAB_NONE);
+    a.x=6; a.z=8; a.infected=0;
+    host.members[1].game.x=6.8f; host.members[2].game.x=9; host.members[3].game.x=10;
 
     /* Duas pessoas podem resgatar corpos diferentes no mesmo intervalo. */
     host.members[1].player.health=0;
@@ -149,7 +175,19 @@ static void test_four_players(void) {
     connect_extra(1);
     assert(extra[1].slot==3 && strstr(extra[1].status,"4/4") && !ea.wave.votes);
     assert(extra_enemies[1].health==100 && extra_game[1].wallet==0);
-    for(int i=0;i<2;i++) lan_close(&extra[i]);
+
+    /* O convidado tambem agarra o anfitriao, e sair solta a vitima. */
+    ea.wave.enabled=ea.spawning=0;
+    a.x=6; a.z=8;
+    host.members[1].game.x=10;
+    host.members[3].game.x=6.9f; host.members[3].game.z=8;
+    host.members[3].game.infected=1; host.members[3].game.infection_clock=0;
+    tick(70);
+    assert(ea.grab.state==GRAB_MASH && ea.grab.attacker==4);
+    assert(extra[1].members[0].player.grab.attacker==4);
+    lan_close(&extra[1]); tick(20);
+    assert(ea.grab.state==GRAB_NONE && !a.infected);
+    lan_close(&extra[0]);
 }
 
 int main(void) {
@@ -215,5 +253,5 @@ int main(void) {
     test_rescue();
     test_four_players();
     lan_close(&guest); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, resgate simultaneo e sala de ate quatro jogadores.");
+    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores.");
 }
