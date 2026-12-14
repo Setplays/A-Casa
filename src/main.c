@@ -21,8 +21,9 @@ static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
-typedef enum { PLAY, HOME, SETTINGS, MULTIPLAYER, PAUSE, SESSION } Screen;
+typedef enum { PLAY, HOME, SETTINGS, MULTIPLAYER, PAUSE, SESSION, SHOP } Screen;
 static Screen screen;
+static int fire_held;
 static int sensitivity=100, field=0, pointer_x, pointer_y;
 static char address[16]="", port_text[6]="27840", menu_status[96]="";
 static char host_addresses[10][16];
@@ -134,12 +135,20 @@ static void hud(void) {
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
     if(!grapple_busy(&enemies)) {
     float scale=height/720.0f,bx=width/2+sinf(game.bob)*10*scale;
-    float drop=game.reloading?sinf((1-game.reload_left/RELOAD_SECONDS)*PI)*110:0;
+    float drop=game.reloading?sinf((1-game.reload_left/weapons[game.weapon].reload)*PI)*110:0;
     float by=40+(fabsf(cosf(game.bob))*6+(game.flash_left>0?12:0)-drop)*scale;
     glPushMatrix(); glTranslatef(bx,by,0); glScalef(scale,scale,1);
     rect(-27,0,54,110,.16f,.15f,.14f); rect(-60,70,120,112,.25f,.26f,.28f);
     rect(-50,80,100,99,.46f,.48f,.49f); rect(-32,153,64,70,.24f,.25f,.27f);
     rect(-23,160,46,60,.38f,.4f,.42f); rect(-9,220,18,16,.1f,.1f,.1f);
+    if(game.weapon==SHOTGUN) {
+        rect(-31,174,62,76,.38f,.23f,.15f); rect(-19,246,38,24,.21f,.22f,.23f);
+    } else if(game.weapon==RIFLE) {
+        rect(-41,150,82,69,.17f,.24f,.20f); rect(-15,218,30,56,.19f,.24f,.22f);
+    } else if(game.weapon==SNIPER) {
+        rect(-38,164,76,48,.24f,.31f,.21f); rect(-13,218,26,66,.10f,.14f,.13f);
+        rect(-27,196,54,40,.08f,.10f,.09f); rect(-15,204,30,20,.22f,.34f,.36f);
+    }
     for(int i=0;i<4;i++) rect(-48,95+i*13,14,4,.2f,.21f,.22f);
     if(game.flash_left>0) {
         glBegin(GL_TRIANGLES); glColor3f(1,.8f,.12f);
@@ -150,25 +159,57 @@ static void hud(void) {
     rect(width/2-1,height/2+3,2,6,.9f,.9f,.75f); rect(width/2-1,height/2-9,2,6,.9f,.9f,.75f);
     }
     rect(0,0,width,38,.07f,.08f,.07f);
-    char line[160]; snprintf(line,sizeof line,"MUNICAO %02d / %02d    RESERVA %03d    %s",game.magazine,
-        MAGAZINE_SIZE,game.reserve,game.reloading?"RECARREGANDO...":game.magazine==0?"APERTE R PARA RECARREGAR":"PISTOLA");
+    char line[160]; snprintf(line,sizeof line,"%s  |  MUNICAO %02d/%02d    RESERVA %03d    %s",
+        weapons[game.weapon].name,game.magazine,weapons[game.weapon].capacity,game.reserve,
+        game.reloading?"RECARREGANDO...":game.magazine==0?"[R] RECARREGAR":"");
     glColor3f(.92f,.78f,.41f); text(18,15,line);
     glColor3f(.9f,.9f,.8f); text(18,height-24,"A Casa");
     if(lan.role) text(18,height-105,lan.status);
     if(!grapple_busy(&enemies) && game_near_door(&game,&world)>=0) text(width/2-110,height/2+30,"[E] Abrir / fechar porta");
     if(game.reloading && !grapple_busy(&enemies)) {
         rect(width/2-80,height/2-36,160,6,.16f,.16f,.16f);
-        rect(width/2-80,height/2-36,160*(1-game.reload_left/RELOAD_SECONDS),6,.88f,.65f,.23f);
+        rect(width/2-80,height/2-36,160*(1-game.reload_left/weapons[game.weapon].reload),6,.88f,.65f,.23f);
     }
+    if(!enemies.wave.enabled) {
     int button_x=width-245,button_y=height-44;
     rect((float)button_x,(float)button_y,227,32,enemies.spawning?.26f:.12f,.19f,.10f);
     glColor3f(.96f,.85f,.54f);
     text((float)button_x+12,(float)button_y+12,enemies.spawning?"[Z] SPAWN: LIGADO":"[Z] SPAWN: DESLIGADO");
+    }
     snprintf(line,sizeof line,"VIDA %03d   ZUMBIS %02d   ABATES %03d",enemies.health,enemies_alive(&enemies),enemies.kills);
     text(18,51,line);
+    if(enemies.wave.enabled) {
+        int vote_count=(enemies.wave.votes&1)+((enemies.wave.votes>>1)&1);
+        if(enemies.wave.rest>0) snprintf(line,sizeof line,
+            "PREPARACAO %02ds | [B] LOJA | [V] PULAR %d/%d | $%d",
+            (int)ceilf(enemies.wave.rest),vote_count,enemies.wave.players,game.wallet);
+        else snprintf(line,sizeof line,"ONDA %d | RESTAM %d | $%d | [1-4] ARMAS",
+            enemies.wave.number,enemies.wave.pending+enemies_alive(&enemies),game.wallet);
+        rect(12,height-131,(float)strlen(line)*8+12,19,.09f,.11f,.08f);
+        glColor3f(.96f,.85f,.54f); text(18,height-125,line);
+    }
+    if(game.infected) {
+        glColor3f(1,.43f,.37f);
+        if(game.frenzy) snprintf(line,sizeof line,"SURTO - APERTE [E] %d/%d",game.taps,6+3*game.episodes);
+        else snprintf(line,sizeof line,"INFECTADO | PROXIMO SURTO %.0fs",ceilf(game.infection_clock));
+        text(width/2-145,85,line);
+        if(game.frenzy) {
+            glColor4f(.69f,.05f,.06f,.22f); glBegin(GL_QUADS);
+            glVertex2i(0,0); glVertex2i(width,0); glVertex2i(width,height); glVertex2i(0,height); glEnd();
+            glColor4f(.45f,.02f,.04f,.73f); glBegin(GL_LINES);
+            for(int i=1;i<10;i++) for(int side=0;side<2;side++) {
+                float x=side?(float)width:0, d=side?-1:1, y=height*i/10.f;
+                float tip=x+d*(20+i%3*9), mid=y+17*sinf(i*3.f);
+                glVertex2f(x,y); glVertex2f(tip,mid);
+                glVertex2f(tip,mid); glVertex2f(tip+d*18,mid-17);
+                glVertex2f(tip,mid); glVertex2f(tip+d*32,mid+10);
+            }
+            glEnd();
+        }
+    }
     if(enemies.feedback>0) {
         glColor3f(enemies.last_headshot?1:.8f,enemies.last_headshot?.35f:.85f,.15f);
-        text(width/2-72,height/2+57,enemies.last_headshot?"HEADSHOT - MORTO":"ACERTO NO CORPO");
+        text(width/2-72,height/2+57,enemies.last_headshot?"ACERTO NA CABECA":"ALVO ATINGIDO");
         glBegin(GL_LINES);
         glVertex2f(width/2-12,height/2-12); glVertex2f(width/2-6,height/2-6);
         glVertex2f(width/2+12,height/2-12); glVertex2f(width/2+6,height/2-6);
@@ -182,7 +223,7 @@ static void hud(void) {
         glColor3f(.92f,.92f,.82f);
         text(18,height-49,"WASD: mover | Mouse: olhar | Clique: atirar | R: recarregar");
         text(18,height-67,"Espaco: pular | E: portas / escapar | C: chamine | F: fumaca | H: ajuda");
-        text(18,height-85,"ESC: pausa / botao de spawn | Z: spawn | T: reiniciar | Q: sair");
+        text(18,height-85,enemies.wave.enabled?"ESC: pausa | T: reiniciar | Q: sair":"ESC: pausa | Z: spawn | T: reiniciar | Q: sair");
     }
     draw_grapple_overlay(&enemies,width,height);
     if(!locked && screen==PLAY && (enemies.health>0 || grapple_animating(&enemies))) {
@@ -199,14 +240,39 @@ static void hud(void) {
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
 }
 static void draw_teammate(void) {
-    if(!lan.ready || (lan.role==LAN_HOST?lan.guest.health:lan.remote_health)<=0) return;
+    if(!lan.ready) return;
     const Game *g=&lan.remote;
+    if((lan.role==LAN_HOST?lan.guest.health:lan.remote_health)<=0) {
+        if(g->torn) {
+            glPushMatrix();
+            glTranslatef(g->x,.18f,g->z); glRotatef(90-g->yaw,0,1,0);
+            cube(0,0,.58f,.60f,.26f,.61f,.12f,.37f,.60f);
+            cube(0,-.01f,1.03f,.35f,.25f,.33f,.73f,.54f,.39f);
+            cube(0,0,.24f,.51f,.24f,.09f,.42f,.04f,.04f);
+            cube(-.16f,0,-.55f,.23f,.25f,.80f,.16f,.22f,.26f);
+            cube(.16f,0,-.55f,.23f,.25f,.80f,.16f,.22f,.26f);
+            glPopMatrix();
+        }
+        return;
+    }
     if(hypotf(game.x-g->x,game.z-g->z)<.45f) return;
     glPushMatrix();
     glTranslatef(g->x,g->y-EYE_HEIGHT,g->z);
     glRotatef(90-g->yaw,0,1,0);
     cube(0,1.25f,0,.62f,.65f,.35f,.10f,.43f,.72f);
+    cube(0,1.29f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
+    cube(0,1.09f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
+    for(int j=-1;j<=1;j++) cube(j*.16f,1.06f,.24f,.12f,.16f,.05f,.26f,.31f,.32f);
+    for(int side=-1;side<=1;side+=2) {
+        cube(side*.33f,1.38f,0,.18f,.24f,.28f,.14f,.34f,.53f);
+        cube(side*.30f,1.23f,.23f,.14f,.14f,.34f,.29f,.43f,.55f);
+        cube(side*.28f,1.24f,.43f,.12f,.13f,.12f,.76f,.58f,.42f);
+        cube(side*.16f,.12f,.05f,.25f,.23f,.36f,.12f,.15f,.15f);
+    }
     cube(0,1.73f,0,.36f,.36f,.36f,.78f,.61f,.42f);
+    cube(0,1.89f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
+    cube(0,1.82f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
+    if(g->infected) cube(0,1.74f,.185f,.32f,.10f,.025f,.45f,.60f,.22f);
     cube(-.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
     cube(.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
     cube(.12f,1.36f,.35f,.35f,.15f,.53f,.23f,.25f,.28f);
@@ -222,7 +288,7 @@ static void display(void) {
     float uy=cosf(p)*cosf(r),uz=-sinf(a)*sinf(p)*cosf(r)+cosf(a)*sinf(r);
     gluLookAt(view.x,view.y,view.z,view.x+fx,view.y+fy,view.z+fz,ux,uy,uz);
     draw_world(); draw_teammate(); draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
-    if(screen==PLAY || screen==PAUSE || screen==SESSION) {
+    if(screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP) {
         draw_grapple_hands(&enemies,(float)width/height); hud();
     }
     if(screen!=PLAY) menu_draw();
@@ -241,12 +307,13 @@ static void reshape(int w,int h) {
     if(locked) glutWarpPointer(width/2,height/2);
 }
 static void simulation_step(float step) {
-    if(lan.role==LAN_HOST) {
+    if(lan.role==LAN_HOST || (lan.role==LAN_OFF && enemies.wave.enabled)) {
         local_input.yaw=game.yaw; local_input.pitch=game.pitch;
         local_input.forward=locked?(float)(keys['w']-keys['s']):0;
         local_input.side=locked?(float)(keys['d']-keys['a']):0;
+        if(locked && fire_held) local_input.actions|=LAN_AUTO_FIRE;
         lan_host_step(&lan,&game,&world,&enemies,&local_input,step);
-        local_input.actions=local_input.interact=0;
+        local_input=(LanInput){0};
     } else {
     float old_doors[MAX_HOUSES];
     for(int j=0;j<world.house_count;j++) old_doors[j]=world.houses[j].door;
@@ -275,6 +342,8 @@ static void timer(int value) {
     (void)value; int now=glutGet(GLUT_ELAPSED_TIME);
     float dt=clampf((now-last_ms)/1000.0f,0,.1f); last_ms=now;
     if(lan.role==LAN_GUEST) {
+        lan.outgoing.actions &= ~LAN_AUTO_FIRE;
+        if(locked && fire_held) lan.outgoing.actions |= LAN_AUTO_FIRE;
         lan.outgoing.yaw=lan.aim_yaw; lan.outgoing.pitch=lan.aim_pitch;
         lan.outgoing.forward=locked?(float)(keys['w']-keys['s']):0;
         lan.outgoing.side=locked?(float)(keys['d']-keys['a']):0;
@@ -290,7 +359,7 @@ static void timer(int value) {
         snprintf(menu_status,sizeof menu_status,"%s",lan.status);
         lan_close(&lan); screen=MULTIPLAYER; capture(0);
     }
-    if(lan.role==LAN_HOST || (!lan.role && locked && (enemies.health>0 || grapple_animating(&enemies)) && !enemy_render_test && !qte_preview)) {
+    if(lan.role==LAN_HOST || (!lan.role && (locked || screen==SHOP) && (enemies.health>0 || grapple_animating(&enemies) || (local_input.actions&LAN_RESET)) && !enemy_render_test && !qte_preview)) {
         accumulator+=dt;
         while(accumulator>=1.0f/120) {
             float step=1.0f/120;
@@ -298,22 +367,28 @@ static void timer(int value) {
             if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { capture(0); accumulator=0; break; }
         }
     } else accumulator=0;
+    if(screen==SHOP && enemies.wave.rest<=0) { screen=PLAY; capture(enemies.health>0); }
     glutPostRedisplay(); glutTimerFunc(8,timer,0);
 }
 static void capture(int enabled) {
-    locked=enabled; memset(keys,0,sizeof keys); grapple_input(&enemies,0);
+    locked=enabled; fire_held=0; memset(keys,0,sizeof keys); grapple_input(&enemies,0);
     glutSetCursor(locked?GLUT_CURSOR_NONE:GLUT_CURSOR_INHERIT);
     if(locked) glutWarpPointer(width/2,height/2);
 }
 static void key_down(unsigned char key,int x,int y) {
     (void)x;(void)y; key=(unsigned char)tolower(key);
     if(screen!=PLAY) { menu_key(key); return; }
+    if(key=='b' && enemies.wave.rest>0 && enemies.health>0) { screen=SHOP; capture(0); return; }
+    if(key=='v' && enemies.wave.rest>0) {
+        (lan.role==LAN_GUEST?&lan.outgoing:&local_input)->actions|=LAN_VOTE;
+        return;
+    }
     if(key==27) { screen=PAUSE; capture(0); return; }
     if(key=='q') { glutLeaveMainLoop(); return; }
     if(key=='h') { help=!help; return; }
     if(key=='z') { if(lan.role!=LAN_GUEST) enemies_toggle(&enemies); return; }
     if(key=='t') {
-        if(lan.role) { if(lan.role==LAN_HOST) local_input.actions|=LAN_RESET; return; }
+        if(lan.role || enemies.wave.enabled) { if(lan.role!=LAN_GUEST) { local_input.actions|=LAN_RESET; capture(1); } return; }
         world_init(&world); game_init(&game); enemies_init(&enemies,(unsigned)time(NULL));
         memset(smoke,0,sizeof smoke); smoke_clock=0; accumulator=0;
         qte_preview=NULL; enemy_render_test=0; capture(1); return;
@@ -321,13 +396,14 @@ static void key_down(unsigned char key,int x,int y) {
     if(enemies.health<=0) return;
     if(!locked || keys[key]) return;
     keys[key]=1;
-    if(lan.role) {
-        LanInput *i=lan.role==LAN_HOST?&local_input:&lan.outgoing;
+    if(lan.role || enemies.wave.enabled) {
+        LanInput *i=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
         if(lan.role==LAN_GUEST && !lan.ready) return;
         if(key=='e' && i->interact<QTE_TAPS) i->interact++;
+        if(key>='1' && key<='4') i->equip=(unsigned)(key-'0');
         if(key=='r') i->actions|=LAN_RELOAD;
         if(key==' ') i->actions|=LAN_JUMP;
-        if(lan.role==LAN_HOST && !grapple_busy(&enemies)) {
+        if(lan.role!=LAN_GUEST && !grapple_busy(&enemies) && !game.frenzy) {
             if(key=='c') game.chimney=0;
             if(key=='f') puff();
         }
@@ -346,7 +422,7 @@ static void key_up(unsigned char key,int x,int y) {
 static void mouse_move(int x,int y) {
     pointer_x=x; pointer_y=y;
     if(!locked || screen!=PLAY || (x==width/2 && y==height/2)) return;
-    if(!grapple_busy(&enemies)) {
+    if(!grapple_busy(&enemies) && !game.frenzy) {
         game.yaw=fmodf(game.yaw+(x-width/2)*(.0015f*sensitivity),360);
         game.pitch=clampf(game.pitch+(height/2-y)*(.0015f*sensitivity),-85,85);
         if(lan.role==LAN_GUEST) { lan.aim_yaw=game.yaw; lan.aim_pitch=game.pitch; }
@@ -354,7 +430,8 @@ static void mouse_move(int x,int y) {
     glutWarpPointer(width/2,height/2);
 }
 static void mouse_click(int button,int state,int x,int y) {
-    if(button!=GLUT_LEFT_BUTTON || state!=GLUT_DOWN) return;
+    if(button!=GLUT_LEFT_BUTTON) return;
+    if(state!=GLUT_DOWN) { fire_held=0; return; }
     if(screen!=PLAY) { menu_click(x,y); return; }
     if(!locked && x>=width-245 && x<=width-18 && y>=12 && y<=44) {
         if(lan.role!=LAN_GUEST) enemies_toggle(&enemies);
@@ -362,8 +439,9 @@ static void mouse_click(int button,int state,int x,int y) {
     }
     if(enemies.health<=0) return;
     if(!locked) { capture(1); return; }
-    if(!grapple_busy(&enemies)) {
-        if(lan.role==LAN_HOST) local_input.actions|=LAN_FIRE;
+    if(!grapple_busy(&enemies) && !game.frenzy) {
+        fire_held=1;
+        if(lan.role==LAN_HOST || (enemies.wave.enabled && !lan.role)) local_input.actions|=LAN_FIRE;
         else if(lan.role==LAN_GUEST) { if(lan.ready) lan.outgoing.actions|=LAN_FIRE; }
         else enemies_fire(&enemies,&game,&world);
     }
@@ -446,7 +524,7 @@ static void start_lan(int role) {
     menu_status[0]='\0';
     session_port=(unsigned short)port;
     if(role==LAN_HOST) {
-        enemies_toggle(&enemies);
+        wave_start(&enemies);
         host_address_count=lan_local_ipv4(host_addresses,10);
         resume_game();
     }
@@ -458,9 +536,13 @@ static void adjust_sensitivity(int value) {
 static void menu_key(unsigned char key) {
     if(key==27) {
         if(screen==SESSION) screen=PAUSE;
-        else if(screen==PAUSE) resume_game();
+        else if(screen==PAUSE || screen==SHOP) resume_game();
         else if(screen!=HOME) go_home();
         return;
+    }
+    if(screen==SHOP && (key=='b'||key=='v')) {
+        if(key=='v') (lan.role==LAN_GUEST?&lan.outgoing:&local_input)->actions|=LAN_VOTE;
+        resume_game(); return;
     }
     if(screen==MULTIPLAYER && !lan.role) {
         if(key==9) field=1-field;
@@ -486,7 +568,7 @@ static void menu_click(int px,int py) {
     float x=px*960.0f/width, y=600-py*600.0f/height;
     switch(screen) {
     case HOME:
-        if(row_hit(x,y,325)) { reset_match(); resume_game(); }
+        if(row_hit(x,y,325)) { reset_match(); wave_start(&enemies); resume_game(); }
         else if(row_hit(x,y,268)) { screen=MULTIPLAYER; field=0; menu_status[0]='\0'; }
         else if(row_hit(x,y,211)) screen=SETTINGS;
         else if(row_hit(x,y,154)) glutLeaveMainLoop();
@@ -513,6 +595,16 @@ static void menu_click(int px,int py) {
     case SESSION:
         if(row_hit(x,y,153)) screen=PAUSE;
         break;
+    case SHOP: {
+        if(row_hit(x,y,110)) { resume_game(); break; }
+        LanInput *i=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
+        for(int j=0;j<WEAPONS;j++) {
+            float row=386-j*62.f;
+            if(j && button_hit(x,y,240,row,230,46)) i->buy=(unsigned)j+1;
+            if(button_hit(x,y,480,row,238,46)) i->buy=(unsigned)(WEAPONS+j+1);
+        }
+        break;
+    }
     case PLAY: break;
     }
 }
@@ -541,7 +633,7 @@ static void menu_draw(void) {
     rect(207,514,546,2,.59f,.50f,.27f);
     glColor3f(.93f,.86f,.65f);
     const char *title=screen==HOME?"A CASA":screen==SETTINGS?"CONFIGURACOES":
-        screen==PAUSE?"PAUSA":screen==SESSION?"DADOS DA PARTIDA":"MULTIPLAYER";
+        screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":"MULTIPLAYER";
     menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
     if(screen==HOME) {
         menu_button(320,325,320,"Jogo solo",1); menu_button(320,268,320,"Multiplayer",1);
@@ -564,6 +656,21 @@ static void menu_draw(void) {
         menu_button(320,142,320,lan.role?"Cancelar":"Voltar",1);
         glColor3f(.86f,.77f,.52f);
         menu_center(111,lan.role?lan.status:menu_status,GLUT_BITMAP_HELVETICA_12);
+    } else if(screen==SHOP) {
+        char label[80];
+        snprintf(label,sizeof label,"Carteira: $%d   |   Preparacao: %d s",game.wallet,(int)ceilf(enemies.wave.rest));
+        menu_center(433,label,GLUT_BITMAP_HELVETICA_12);
+        for(int j=0;j<WEAPONS;j++) {
+            float row=386-j*62.f;
+            const WeaponSpec *w=&weapons[j];
+            int owned=game.owned&(1<<j);
+            if(owned) snprintf(label,sizeof label,"%s  |  %s",w->name,game.weapon==j?"Em uso":"Comprada");
+            else snprintf(label,sizeof label,"%s  |  $%d",w->name,w->price);
+            menu_button(240,row,230,label,j && !owned && game.wallet>=w->price);
+            snprintf(label,sizeof label,"Municao %d  |  $%d",w->pack,w->ammo_price);
+            menu_button(480,row,238,label,owned && game.wallet>=w->ammo_price);
+        }
+        menu_button(320,110,320,"Voltar [B]   |   Votar [V]",1);
     } else if(screen==PAUSE) {
         menu_button(320,325,320,"Jogar",1);
         if(lan.role) menu_button(320,268,320,"Multiplayer",1);
@@ -625,7 +732,7 @@ int main(int argc,char **argv) {
         return EXIT_FAILURE;
     }
     if(role==LAN_HOST) {
-        enemies_toggle(&enemies);
+        wave_start(&enemies);
         host_address_count=lan_local_ipv4(host_addresses,10);
     }
     if(ip) snprintf(address,sizeof address,"%s",ip);

@@ -23,6 +23,7 @@ void draw_grapple_hands(const Enemies *e,float aspect) {
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     /* Viewmodel: maos desenhadas depois do mundo, sem sumirem dentro do captor. */
     glClear(GL_DEPTH_BUFFER_BIT); glEnable(GL_DEPTH_TEST); glDisable(GL_FOG);
+    int muscular=q->owner>=0 && q->owner<MAX_ZOMBIES && e->zombies[q->owner].kind==MUSCLE;
     float enter=q->state==GRAB_ENTER?clampf(q->age/GRAB_ENTER_SECONDS,0,1):1;
     for(int side=0;side<2;side++) {
         float sign=side?1:-1;
@@ -41,6 +42,10 @@ void draw_grapple_hands(const Enemies *e,float aspect) {
             hand[2]=-.78f-.15f*sinf(t*PI);
         } else if(q->state==GRAB_BITE) {
             hand[0]+=sign*sinf(q->age*18)*.025f; hand[1]-=.06f;
+            if(muscular) {
+                float tear=clampf((q->age-.16f)*3,0,1);
+                hand[0]+=sign*.38f*tear; hand[1]-=.25f*tear;
+            }
         } else if(q->state==GRAB_FALL) {
             float t=clampf(q->age/GRAB_FALL_SECONDS,0,1);
             hand[0]+=sign*.4f*t; hand[1]-=t*.9f; hand[2]+=.25f*t;
@@ -102,6 +107,15 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
         }
     }
     if(!grapple_animating(e)) return;
+    int kind=q->owner>=0 && q->owner<MAX_ZOMBIES?e->zombies[q->owner].kind:COMMON;
+    if(kind==MUSCLE||kind==SLIME) {
+        float y=height*.22f;
+        rect(width*.5f-218,y,436,44,.045f,.04f,.03f,.92f);
+        label(width*.5f-199,y+16,kind==MUSCLE?(e->health<=0?"O MUSCULOSO RASGOU VOCE":"RESGATE: 4 ACERTOS NA CABECA DO MUSCULOSO"):
+                                               "RESGATE: O PARCEIRO DEVE ATIRAR NO TENTACULO");
+        return;
+    }
+
     float x=width*.5f-220,y=height*.22f;
     if(q->state==GRAB_ENTER||q->state==GRAB_MASH) {
         rect(x-12,y-10,464,113,.045f,.04f,.03f,.92f);

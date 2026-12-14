@@ -97,6 +97,21 @@ int main(int argc,char **argv) {
     assert(screen==HOME && !lan.role);
     menu_click(width/2,height*250/600);
     assert(screen==PLAY && !lan.role && locked);
+    enemies.wave.rest=60; game.wallet=1200;
+    key_down('b',0,0);
+    assert(screen==SHOP && !locked);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    menu_click(width*350/960,height*317/600);
+    simulation_step(1.0f/120);
+    assert(game.weapon==RIFLE && game.wallet==500);
+    menu_key('v');
+    simulation_step(1.0f/120);
+    assert(screen==PLAY && enemies.wave.number==2);
+    for(int i=0;i<5;i++) {
+        enemies.zombies[i]=(Zombie){.kind=i,.state=Z_WALKING,.x=-2+i,.z=5.5f};
+    }
+    game.infected=1; game.frenzy=1; game.episodes=1;
+    display(); assert(glGetError()==GL_NO_ERROR);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;

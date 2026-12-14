@@ -17,12 +17,21 @@ typedef struct {
     House houses[MAX_HOUSES]; int house_count;
     Tree trees[200]; int tree_count;
 } World;
+typedef enum { PISTOL, SHOTGUN, RIFLE, SNIPER, WEAPONS } Weapon;
+typedef struct { const char *name; int price,ammo_price,pack,capacity; float cadence,reload; } WeaponSpec;
+extern const WeaponSpec weapons[WEAPONS];
 typedef struct {
     float x,y,z,yaw,pitch,vy,bob;
     int grounded,magazine,reserve,reloading;
     float reload_left,shot_left,flash_left,chimney;
     int ammo_taken[4];
+    int weapon, owned, wallet, clips[WEAPONS], stock[WEAPONS];
+    int infected, episodes, frenzy, taps, torn;
+    float infection_clock;
+
 } Game;
+int game_equip(Game *g,int weapon);
+int game_buy(Game *g,int item);
 void world_init(World *w);
 void game_init(Game *g);
 int world_blocked(const World *w,float x,float z,float radius);

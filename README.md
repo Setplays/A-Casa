@@ -4,7 +4,7 @@ Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa cont�
 
 ## Instalar e jogar no Windows
 
-Execute o instalador `A_Casa_Setup.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
+Execute o instalador `A_Casa_Ondas_Setup.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
 
 - **Jogo solo** inicia uma partida individual.
 - **Configurações** ajusta a sensibilidade do mouse de 25% a 300%. O jogo guarda o valor para a próxima abertura.
@@ -70,7 +70,30 @@ Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável fo
 
 Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na porta **27840**. Se o Firewall do Windows solicitar acesso no anfitrião, permita na rede privada. Use apenas uma LAN confiável. O modo usa conexão direta, sem senha, matchmaking ou serviço pela internet.
 
-O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião controla os spawns com **Z** e pode reiniciar a partida para os dois com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
+O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião pode reiniciar a partida para os dois com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
+
+## Ondas e loja
+
+Uma partida nova começa com seis zumbis. O total aumenta a cada onda. A chance de um zumbi nascer especial começa na segunda onda, sobe oito pontos percentuais por onda e chega a 80%. A preparação de 60 segundos começa quando o último inimigo da onda cai. Durante o intervalo, **B** abre a loja, **V** vota para avançar e as caixas de munição das casas são reabastecidas. No solo, um voto basta. Em dupla, os dois jogadores conectados precisam votar. O relógio da loja continua correndo. A compra é confirmada pelo anfitrião.
+
+Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores infectados e aplicadas imediatamente. Enquanto alguém estiver infectado, a morte de qualquer zumbi especial tem 10% de chance de soltar uma vacina. O primeiro surto começa após cerca de 22 segundos, e os seguintes após 27 segundos. Pressione **E** 9 vezes no primeiro surto e mais três vezes a cada surto posterior. Durante o surto, o personagem tenta alcançar e infectar o parceiro.
+
+| Zumbi | Dinheiro | Comportamento |
+|---|---:|---|
+| Comum | $1 | Agarrão com QTE. Cai com um tiro na cabeça ou três no corpo. |
+| Viral | $3 | Corre, manca após o primeiro acerto na perna e rasteja após um acerto na outra. Cai com três tiros na cabeça. |
+| Gosmento | $5 | Puxa a vítima por um tentáculo, que o parceiro pode cortar com um disparo. |
+| Musculoso | $10 | Maior e mais lento. Aguenta 12 tiros no corpo ou 8 na cabeça. Se agarrar alguém, quatro acertos na cabeça durante o agarrão interrompem o ataque e o atordoam por três segundos. |
+| Infeccioso | $3 | Morde ao encostar e transmite a infecção sem matar. |
+
+| Arma | Preço | Munição | Funcionamento |
+|---|---:|---:|---|
+| Pistola | Inicial | $50 por 36 | Um disparo por clique. |
+| Escopeta | $500 | $80 por 16 | Quatro projéteis espalhados por disparo. |
+| M4A4 | $700 | $100 por 60 | Automática. Cada impacto vale dois. |
+| AWP | $1.200 | $300 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
+
+Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão nos dois PCs. O protocolo desta atualização é diferente do protocolo da versão LAN anterior.
 
 ## Agarrão e quick time event
 
@@ -82,14 +105,14 @@ Após uma aproximação de 0,45 s, começa o desafio:
 - A barra amarela indica o esforço; a barra vermelha indica o tempo restante.
 - Segurar E não conta como vários apertos. Pressões durante a aproximação ainda não somam esforço.
 - Durante a luta, movimento, mouse, pulo, arma, recarga e interação com portas ficam bloqueados. E é reservado ao desafio.
-- No modo solo, Esc pausa a luta e o cronômetro. Para continuar, pressione Esc ou clique fora do botão de spawn.
+- No modo solo, Esc pausa a luta e o cronômetro. Para continuar, pressione Esc ou selecione Jogar no menu.
 - Outros zumbis e novos spawns aguardam o desfecho do encontro, evitando agarrões simultâneos.
 
 **Sucesso:** o jogador dá um soco, estende os braços e empurra o zumbi. O empurrão respeita paredes e outros inimigos; ele pode parar antes de percorrer toda a distância se houver obstáculo. O zumbi fica brevemente atordoado, e há uma proteção de 4 s contra um novo agarrão. Rastejantes voltam a rastejar. O soco serve para abrir espaço; a regra de três tiros no corpo continua contando apenas os disparos.
 
 **Falha:** o zumbi avança a cabeça e morde. A vida vai a zero; a câmera cai e gira até ficar a aproximadamente 24 cm do chão. Há respingos e escorrimentos estilizados na tela, uma poça no chão e, após a animação, a tela de derrota. Pressione **T** para reiniciar.
 
-O agarrão é o ataque de contato desta versão. Para vê-lo em jogo, ative os spawns com Z, espere um zumbi sair da terra e deixe-o se aproximar.
+Para testar o agarrão comum, deixe um zumbi comum se aproximar durante a onda.
 
 ## Arma, dano e zumbis
 
@@ -104,11 +127,11 @@ O tiro é hitscan e atinge somente a primeira região visível do primeiro zumbi
 
 A pistola tem 12 balas por carregador, 48 de reserva inicial, cadência de 0,23 s e recarga manual de 1,6 s. Cada clique dispara uma vez. Há uma caixa de 24 balas em cada construção, coletável uma única vez.
 
-O spawn começa desligado. Use Z ou, após pausar com Esc, o botão no canto superior direito. Desligar os spawns impede novos inimigos, mantendo os existentes. O primeiro tenta surgir após 0,4 s; os próximos, a cada 3,2 s. Há 32 slots, compartilhados com cadáveres ainda visíveis.
+A primeira tentativa de spawn ocorre após meio segundo. Conforme a onda avança, o intervalo entre tentativas cai de cerca de 1,5 s até 0,5 s. Há 32 posições simultâneas, compartilhadas com cadáveres ainda visíveis. Zumbis restantes entram conforme houver espaço.
 
 Os pontos são sorteados entre 8 e 23 m do jogador, em solo externo livre e com caminho alcançável. O zumbi leva 3 s para emergir, com braços cavando, subida gradual, monte de terra, rachaduras e partículas. Apenas as partes já expostas podem ser atingidas. Depois de sair, persegue o jogador com navegação em grade e desvio de obstáculos. Caminha a 1,5 m/s ou rasteja a 0,62 m/s. Não abre portas.
 
-Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T reinicia mapa, vida, arma, inimigos, QTE e sangue. O spawn volta a ficar desligado.
+Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T reinicia mapa, vida, arma, inimigos, QTE e sangue. A partida volta para a primeira onda.
 
 ## Controles
 
@@ -116,11 +139,11 @@ Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T 
 |---|---|
 | WASD | Mover |
 | Mouse | Olhar |
-| Clique esquerdo | Atirar; durante a pausa, clicar no botão de spawn ou retomar |
+| Clique esquerdo | Atirar ou selecionar uma opção de menu |
 | R | Recarregar |
 | Espaço | Pular |
 | E | Abrir/fechar a porta próxima; durante o agarrão, apertar repetidamente para escapar |
-| Z | Ativar/desativar novos spawns |
+| B / V | Abrir a loja / votar para encerrar a preparação |
 | T | Reiniciar a partida |
 | C | Reiniciar animação da chaminé |
 | F | Emitir fumaça |
@@ -147,7 +170,7 @@ Testes da lógica sem depender de janela ou bibliotecas OpenGL:
 make test
 ```
 
-Incluem munição, movimento, dano regional, navegação, spawn e os dois desfechos do QTE. O desafio tem testes de tecla segurada, exclusividade do captor, paredes, empurrão, proteção após escapar, rastejante, câmera no chão e reset.
+Incluem munição, movimento, dano regional, navegação, spawn, ondas, votação, compra e sincronização de loja, ataques especiais, infecção, vacina e os dois desfechos do QTE. O desafio tem testes de tecla segurada, exclusividade do captor, paredes, empurrão, proteção após escapar, rastejante, câmera no chão e reset.
 
 Teste dos callbacks reais e da renderização, com dependências gráficas e um display disponível:
 

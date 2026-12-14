@@ -22,17 +22,48 @@ int world_blocked(const World *w,float x,float z,float radius) {
         if(door_blocked(&w->houses[i],w->houses[i].door,x,z,radius)) return 1;
     return 0;
 }
+const WeaponSpec weapons[WEAPONS]={
+    {"Pistola",0,50,36,12,.23f,1.6f},
+    {"Escopeta",500,80,16,6,.85f,2.2f},
+    {"M4A4",700,100,60,30,.095f,2.0f},
+    {"AWP",1200,300,8,1,.90f,2.8f}
+};
+int game_equip(Game *g,int weapon) {
+    if(weapon<0 || weapon>=WEAPONS || !(g->owned&(1<<weapon)) || weapon==g->weapon) return 0;
+    g->clips[g->weapon]=g->magazine;
+    g->stock[g->weapon]=g->reserve;
+    g->weapon=weapon; g->magazine=g->clips[weapon]; g->reserve=g->stock[weapon];
+    g->reloading=0; g->reload_left=0; g->flash_left=0;
+    return 1;
+}
+int game_buy(Game *g,int item) {
+    if(item<0 || item>=2*WEAPONS) return 0;
+    int weapon=item%WEAPONS, owned=g->owned&(1<<weapon);
+    const WeaponSpec *spec=&weapons[weapon];
+    if(item<WEAPONS) {
+        if(owned || g->wallet<spec->price) return 0;
+        g->wallet-=spec->price; g->owned|=1<<weapon;
+        g->clips[weapon]=spec->capacity; g->stock[weapon]=spec->pack;
+        game_equip(g,weapon);
+    } else {
+        if(!owned || g->wallet<spec->ammo_price) return 0;
+        g->wallet-=spec->ammo_price;
+        if(g->weapon==weapon) g->reserve+=spec->pack;
+        else g->stock[weapon]+=spec->pack;
+    }
+    return 1;
+}
 void game_init(Game *g) {
     *g=(Game){0}; g->z=8; g->y=EYE_HEIGHT; g->yaw=-90;
-    g->grounded=1; g->magazine=MAGAZINE_SIZE; g->reserve=48;
+    g->owned=1<<PISTOL; g->grounded=1; g->magazine=MAGAZINE_SIZE; g->reserve=48;
 }
 int game_shoot(Game *g) {
     if(g->reloading || g->shot_left>0 || g->magazine<=0) return 0;
-    --g->magazine; g->shot_left=.23f; g->flash_left=.09f; return 1;
+    --g->magazine; g->shot_left=weapons[g->weapon].cadence; g->flash_left=.09f; return 1;
 }
 int game_reload(Game *g) {
-    if(g->reloading || g->magazine==MAGAZINE_SIZE || g->reserve<=0) return 0;
-    g->reloading=1; g->reload_left=RELOAD_SECONDS; return 1;
+    if(g->reloading || g->magazine==weapons[g->weapon].capacity || g->reserve<=0) return 0;
+    g->reloading=1; g->reload_left=weapons[g->weapon].reload; return 1;
 }
 int game_near_door(const Game *g,const World *w) {
     int selected=-1; float best=2.4f*2.4f;
@@ -54,7 +85,7 @@ void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
     if(g->reloading) {
         g->reload_left-=dt;
         if(g->reload_left<=0) {
-            int n=MAGAZINE_SIZE-g->magazine; if(n>g->reserve) n=g->reserve;
+            int n=weapons[g->weapon].capacity-g->magazine; if(n>g->reserve) n=g->reserve;
             g->magazine+=n; g->reserve-=n; g->reloading=0; g->reload_left=0;
         }
     }
@@ -86,7 +117,8 @@ void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
     for(int i=0;i<w->house_count;i++) {
         House *h=&w->houses[i]; float dx2=g->x-h->x,dz2=g->z-(h->z-1.1f);
         if(!g->ammo_taken[i] && dx2*dx2+dz2*dz2<.75f*.75f) {
-            g->ammo_taken[i]=1; g->reserve+=24;
+            g->ammo_taken[i]=1;
+            if(g->weapon==PISTOL) g->reserve+=24; else g->stock[PISTOL]+=24;
         }
     }
 }

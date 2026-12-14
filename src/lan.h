@@ -8,11 +8,11 @@
 #define LAN_PORT 27840
 #define LAN_FRAME 16384
 enum { LAN_OFF, LAN_HOST, LAN_GUEST };
-enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8 };
+enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_FIRE=32 };
 
 typedef struct {
     float yaw, pitch, forward, side;
-    unsigned actions, interact;
+    unsigned actions, interact, buy, equip;
 } LanInput;
 
 typedef struct {
@@ -30,6 +30,7 @@ typedef struct {
     Game remote;
     LanPlayer guest;
     LanInput incoming, outgoing;
+    int auto_fire;
     float aim_yaw, aim_pitch;
     char status[96];
 } Lan;

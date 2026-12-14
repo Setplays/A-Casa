@@ -14,7 +14,7 @@ test: test-grapple test-zombies tests/test_game.c src/game.c src/world.c src/gam
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG tests/test_game.c src/game.c src/world.c -o test_game$(EXE) -lm
 	./test_game$(EXE)
 clean:
-	$(RM) a_casa a_casa.exe test_game test_game.exe test_zombies test_zombies.exe test_integration test_integration.exe test_grapple test_grapple.exe test_lan test_lan.exe
+	$(RM) a_casa a_casa.exe test_game test_game.exe test_zombies test_zombies.exe test_integration test_integration.exe test_grapple test_grapple.exe test_lan test_lan.exe test_waves test_waves.exe
 
 test-zombies: tests/test_zombies.c src/game.c src/world.c src/zombies.c src/grapple.c src/zombies.h src/game.h src/grapple.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG tests/test_zombies.c src/game.c src/world.c src/zombies.c src/grapple.c -o test_zombies$(EXE) -lm
@@ -33,3 +33,9 @@ test: test-lan
 test-lan: tests/test_lan.c src/lan.c src/game.c src/world.c src/zombies.c src/grapple.c src/lan.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) -o test_lan$(EXE) $(if $(EXE),-lws2_32 -liphlpapi) -lm
 	./test_lan$(EXE)
+
+.PHONY: test-waves
+test: test-waves
+test-waves: tests/test_waves.c src/game.c src/world.c src/zombies.c src/grapple.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $^ -o test_waves$(EXE) -lm
+	./test_waves$(EXE)

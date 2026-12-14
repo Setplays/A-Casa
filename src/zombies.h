@@ -2,6 +2,8 @@
 #define ZOMBIES_H
 #include "game.h"
 #define MAX_ZOMBIES 32
+#define MAX_LOOT 96
+#define WAVE_BREAK 60.f
 #define MAX_DIRT 384
 #define NAV_SIZE 149
 #define NAV_CELLS (NAV_SIZE*NAV_SIZE)
@@ -9,12 +11,20 @@
 #define EMERGE_SECONDS 3.0f
 #define FALL_SECONDS .65f
 typedef enum { Z_UNUSED, Z_RISING, Z_WALKING, Z_FALLING, Z_CRAWLING, Z_STUNNED, Z_DEAD } ZombieState;
-typedef enum { HIT_NONE, HIT_HEAD, HIT_BODY, HIT_LEG } HitRegion;
+typedef enum { HIT_NONE, HIT_HEAD, HIT_BODY, HIT_LEG, HIT_OTHER_LEG } HitRegion;
+typedef enum { COMMON, VIRAL, MUSCLE, SLIME, INFECTIOUS } ZombieKind;
+typedef struct { float x,z; int cash,vaccine; } Loot;
+typedef struct {
+    int enabled, number, pending, votes, players;
+    float rest;
+} Wave;
 typedef struct {
     float x,z,yaw,age,phase,attack_left,think_left,dir_x,dir_z,flash;
     float death_lean,death_y;
     float grab_pose,bite_pose,knock_pose;
-    int body_hits,crippled;
+    int body_hits,crippled, legs, kind, damage, rescue_hits;
+    int held, severed;
+    float stun, tether_x,tether_y,tether_z;
     ZombieState state;
 } Zombie;
 typedef struct { float x,y,z,vx,vy,vz,life,size; } Dirt;
@@ -22,7 +32,7 @@ typedef struct { float x,y,z,vx,vy,vz,life,size; } Dirt;
 typedef struct { float x,y,z,sx,sy,sz; HitRegion region; int skin; } ZombiePart;
 typedef struct { float y,lean; } ZombiePose;
 typedef enum { GRAB_NONE, GRAB_ENTER, GRAB_MASH, GRAB_PUNCH, GRAB_PUSH,
-               GRAB_BITE, GRAB_FALL, GRAB_DEAD } GrabState;
+               GRAB_BITE, GRAB_FALL, GRAB_DEAD, GRAB_PULL } GrabState;
 typedef struct {
     GrabState state;
     int owner,taps,key_held;
@@ -31,6 +41,9 @@ typedef struct {
 } Grapple;
 typedef struct {
     Grapple grab;
+    Wave wave;
+    Loot loot[MAX_LOOT];
+    int has_infected;
     Zombie zombies[MAX_ZOMBIES]; Dirt dirt[MAX_DIRT]; int dirt_cursor;
     unsigned random_state;
     int spawning,kills,health,last_headshot;
@@ -39,12 +52,17 @@ typedef struct {
     int distance[NAV_CELLS],queue[NAV_CELLS],nav_valid;
     float nav_doors[MAX_HOUSES];
 } Enemies;
+void wave_start(Enemies *e);
+void wave_tick(Enemies *e,Game *first,Game *second,unsigned votes,float dt);
+int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt);
+void loot_collect(Enemies *e,Game *g);
+float zombie_size(const Zombie *z);
 void enemies_init(Enemies *e,unsigned seed);
 void enemies_toggle(Enemies *e);
 int enemies_alive(const Enemies *e);
 int enemies_spawn_at(Enemies *e,const World *w,const Game *g,float x,float z);
 void enemies_rebuild_nav(Enemies *e,const World *w,const Game *g);
-void enemies_update(Enemies *e,const World *w,const Game *g,float dt);
+void enemies_update(Enemies *e,const World *w,Game *g,float dt);
 HitRegion enemies_fire(Enemies *e,Game *g,const World *w);
 int zombie_damage(Enemies *e,int index,HitRegion region);
 ZombiePose zombie_pose(const Zombie *z);

@@ -65,6 +65,19 @@ int main(void) {
     assert(lan_start(&guest,LAN_GUEST,"127.0.0.1",LAN_PORT+1));
     tick(100);
     assert(host.ready && guest.ready && b.magazine==12);
+    wave_start(&ea);
+    ea.wave.pending=0;
+    for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
+    host.remote.wallet=1000; tick(15);
+    assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1000);
+    guest.outgoing.buy=RIFLE+1; tick(15);
+    assert(b.weapon==RIFLE && b.wallet==300 && a.weapon==PISTOL);
+    guest.outgoing.actions=LAN_VOTE; tick(15);
+    assert(eb.wave.votes==2 && eb.wave.rest>0);
+    keys.actions=LAN_VOTE; tick(1); keys.actions=0; tick(15);
+    assert(ea.wave.number==2 && eb.wave.number==2 && !eb.wave.rest);
+    guest.outgoing.buy=SHOTGUN+1; host.remote.wallet=1000; tick(15);
+    assert(b.wallet==1000 && b.weapon==RIFLE);
     lan_close(&guest); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas e QTE compartilhado.");
+    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja e votacao.");
 }
