@@ -11,10 +11,13 @@
 #include "zombie_render.h"
 #include "grapple.h"
 #include "grapple_render.h"
+#include "lan.h"
 #include <time.h>
 static World world;
 static Game game;
 static Enemies enemies;
+static Lan lan;
+static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
@@ -141,6 +144,7 @@ static void hud(void) {
         MAGAZINE_SIZE,game.reserve,game.reloading?"RECARREGANDO...":game.magazine==0?"APERTE R PARA RECARREGAR":"PISTOLA");
     glColor3f(.92f,.78f,.41f); text(18,15,line);
     glColor3f(.9f,.9f,.8f); text(18,height-24,"A Casa");
+    if(lan.role) text(18,height-105,lan.status);
     if(!grapple_busy(&enemies) && game_near_door(&game,&world)>=0) text(width/2-110,height/2+30,"[E] Abrir / fechar porta");
     if(game.reloading && !grapple_busy(&enemies)) {
         rect(width/2-80,height/2-36,160,6,.16f,.16f,.16f);
@@ -173,16 +177,31 @@ static void hud(void) {
     draw_grapple_overlay(&enemies,width,height);
     if(!locked && (enemies.health>0 || grapple_animating(&enemies))) {
         rect(width/2-190,height/2-45,380,90,.08f,.1f,.08f);
-        glColor3f(.95f,.85f,.55f); text(width/2-145,height/2+10,"PAUSADO - ESC OU CLIQUE PARA VOLTAR");
-        text(width/2-145,height/2-17,"Clique em SPAWN para ligar/desligar");
+        glColor3f(.95f,.85f,.55f); text(width/2-145,height/2+10,lan.role?"LAN ATIVA - ESC PARA VOLTAR":"PAUSADO - ESC OU CLIQUE PARA VOLTAR");
+        if(lan.role!=LAN_GUEST) text(width/2-145,height/2-17,"Clique em SPAWN para ligar/desligar");
     }
     if(enemies.health<=0 && !grapple_animating(&enemies)) {
         rect(width/2-210,height/2-42,420,84,.12f,.045f,.035f);
         glColor3f(1,.68f,.4f); text(width/2-105,height/2+8,"VOCE MORREU");
-        text(width/2-148,height/2-17,"[T] Reiniciar   |   [Q] Sair");
+        text(width/2-148,height/2-17,lan.role==LAN_GUEST?"Aguarde o anfitriao reiniciar | [Q] Sair":"[T] Reiniciar   |   [Q] Sair");
     }
     glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+}
+static void draw_teammate(void) {
+    if(!lan.ready || (lan.role==LAN_HOST?lan.guest.health:lan.remote_health)<=0) return;
+    const Game *g=&lan.remote;
+    if(hypotf(game.x-g->x,game.z-g->z)<.45f) return;
+    glPushMatrix();
+    glTranslatef(g->x,g->y-EYE_HEIGHT,g->z);
+    glRotatef(90-g->yaw,0,1,0);
+    cube(0,1.25f,0,.62f,.65f,.35f,.10f,.43f,.72f);
+    cube(0,1.73f,0,.36f,.36f,.36f,.78f,.61f,.42f);
+    cube(-.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
+    cube(.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
+    cube(.12f,1.36f,.35f,.35f,.15f,.53f,.23f,.25f,.28f);
+    if(g->flash_left>0) cube(.12f,1.36f,.67f,.18f,.18f,.16f,1,.72f,.18f);
+    glPopMatrix();
 }
 static void display(void) {
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); glLoadIdentity();
@@ -192,7 +211,7 @@ static void display(void) {
     float ux=-cosf(a)*sinf(p)*cosf(r)-sinf(a)*sinf(r);
     float uy=cosf(p)*cosf(r),uz=-sinf(a)*sinf(p)*cosf(r)+cosf(a)*sinf(r);
     gluLookAt(view.x,view.y,view.z,view.x+fx,view.y+fy,view.z+fz,ux,uy,uz);
-    draw_world(); draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
+    draw_world(); draw_teammate(); draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
     draw_grapple_hands(&enemies,(float)width/height); hud(); glutSwapBuffers();
     if(smoke_test && ++frame_count>=5) {
         GLenum error=glGetError();
@@ -208,6 +227,13 @@ static void reshape(int w,int h) {
     if(locked) glutWarpPointer(width/2,height/2);
 }
 static void simulation_step(float step) {
+    if(lan.role==LAN_HOST) {
+        local_input.yaw=game.yaw; local_input.pitch=game.pitch;
+        local_input.forward=locked?(float)(keys['w']-keys['s']):0;
+        local_input.side=locked?(float)(keys['d']-keys['a']):0;
+        lan_host_step(&lan,&game,&world,&enemies,&local_input,step);
+        local_input.actions=local_input.interact=0;
+    } else {
     float old_doors[MAX_HOUSES];
     for(int j=0;j<world.house_count;j++) old_doors[j]=world.houses[j].door;
     int held=grapple_busy(&enemies);
@@ -223,6 +249,7 @@ static void simulation_step(float step) {
     enemies_update(&enemies,&world,&game,step);
     if(!held && grapple_busy(&enemies)) grapple_input(&enemies,keys['e']);
     grapple_update(&enemies,&world,&game,step);
+    }
     for(int i=0;i<48;i++) if(smoke[i].life>0) {
         smoke[i].life-=step*.45f; smoke[i].y+=step*.7f;
         smoke[i].x+=step*.14f; smoke[i].size+=step*.16f;
@@ -233,12 +260,18 @@ static void simulation_step(float step) {
 static void timer(int value) {
     (void)value; int now=glutGet(GLUT_ELAPSED_TIME);
     float dt=clampf((now-last_ms)/1000.0f,0,.1f); last_ms=now;
-    if(locked && (enemies.health>0 || grapple_animating(&enemies)) && !enemy_render_test && !qte_preview) {
+    if(lan.role==LAN_GUEST) {
+        lan.outgoing.yaw=lan.aim_yaw; lan.outgoing.pitch=lan.aim_pitch;
+        lan.outgoing.forward=locked?(float)(keys['w']-keys['s']):0;
+        lan.outgoing.side=locked?(float)(keys['d']-keys['a']):0;
+    }
+    lan_poll(&lan,&game,&world,&enemies,dt);
+    if(lan.role==LAN_HOST || (!lan.role && locked && (enemies.health>0 || grapple_animating(&enemies)) && !enemy_render_test && !qte_preview)) {
         accumulator+=dt;
         while(accumulator>=1.0f/120) {
             float step=1.0f/120;
             simulation_step(step); accumulator-=step;
-            if(enemies.health<=0 && !grapple_animating(&enemies)) { capture(0); accumulator=0; break; }
+            if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { capture(0); accumulator=0; break; }
         }
     } else accumulator=0;
     glutPostRedisplay(); glutTimerFunc(8,timer,0);
@@ -253,8 +286,9 @@ static void key_down(unsigned char key,int x,int y) {
     if(key==27) { if(enemies.health>0 || grapple_animating(&enemies)) capture(!locked); return; }
     if(key=='q') { glutLeaveMainLoop(); return; }
     if(key=='h') { help=!help; return; }
-    if(key=='z') { enemies_toggle(&enemies); return; }
+    if(key=='z') { if(lan.role!=LAN_GUEST) enemies_toggle(&enemies); return; }
     if(key=='t') {
+        if(lan.role) { if(lan.role==LAN_HOST) local_input.actions|=LAN_RESET; return; }
         world_init(&world); game_init(&game); enemies_init(&enemies,(unsigned)time(NULL));
         memset(smoke,0,sizeof smoke); smoke_clock=0; accumulator=0;
         qte_preview=NULL; enemy_render_test=0; capture(1); return;
@@ -262,6 +296,18 @@ static void key_down(unsigned char key,int x,int y) {
     if(enemies.health<=0) return;
     if(!locked || keys[key]) return;
     keys[key]=1;
+    if(lan.role) {
+        LanInput *i=lan.role==LAN_HOST?&local_input:&lan.outgoing;
+        if(lan.role==LAN_GUEST && !lan.ready) return;
+        if(key=='e' && i->interact<QTE_TAPS) i->interact++;
+        if(key=='r') i->actions|=LAN_RELOAD;
+        if(key==' ') i->actions|=LAN_JUMP;
+        if(lan.role==LAN_HOST && !grapple_busy(&enemies)) {
+            if(key=='c') game.chimney=0;
+            if(key=='f') puff();
+        }
+        return;
+    }
     if(grapple_busy(&enemies)) { if(key=='e') grapple_input(&enemies,1); return; }
     if(key=='r') game_reload(&game);
     if(key=='e') game_interact(&game,&world);
@@ -277,17 +323,23 @@ static void mouse_move(int x,int y) {
     if(!grapple_busy(&enemies)) {
         game.yaw=fmodf(game.yaw+(x-width/2)*.15f,360);
         game.pitch=clampf(game.pitch+(height/2-y)*.15f,-85,85);
+        if(lan.role==LAN_GUEST) { lan.aim_yaw=game.yaw; lan.aim_pitch=game.pitch; }
     }
     glutWarpPointer(width/2,height/2);
 }
 static void mouse_click(int button,int state,int x,int y) {
     (void)x;(void)y; if(button!=GLUT_LEFT_BUTTON || state!=GLUT_DOWN) return;
     if(!locked && x>=width-245 && x<=width-18 && y>=12 && y<=44) {
-        enemies_toggle(&enemies); return;
+        if(lan.role!=LAN_GUEST) enemies_toggle(&enemies);
+        return;
     }
     if(enemies.health<=0) return;
     if(!locked) { capture(1); return; }
-    if(!grapple_busy(&enemies)) enemies_fire(&enemies,&game,&world);
+    if(!grapple_busy(&enemies)) {
+        if(lan.role==LAN_HOST) local_input.actions|=LAN_FIRE;
+        else if(lan.role==LAN_GUEST) { if(lan.ready) lan.outgoing.actions|=LAN_FIRE; }
+        else enemies_fire(&enemies,&game,&world);
+    }
 }
 static void entry(int state) { if(state==GLUT_LEFT && locked) capture(0); }
 static void setup_qte_preview(const char *phase) {
@@ -307,7 +359,15 @@ static void setup_qte_preview(const char *phase) {
     }
 }
 int main(int argc,char **argv) {
+    int role=LAN_OFF;
+    const char *ip=NULL;
     for(int i=1;i<argc;i++) {
+        if(strcmp(argv[i],"--host")==0) role=LAN_HOST;
+        else if(strcmp(argv[i],"--join")==0 && i+1<argc) { role=LAN_GUEST; ip=argv[++i]; }
+        else if(strcmp(argv[i],"--join")==0) {
+            fprintf(stderr,"Uso: a_casa --join IPV4_DO_ANFITRIAO\n");
+            return EXIT_FAILURE;
+        }
         if(strcmp(argv[i],"--smoke-test")==0) smoke_test=1;
         if(strcmp(argv[i],"--enemy-render-test")==0) enemy_render_test=1;
         if(strncmp(argv[i],"--qte-preview=",14)==0) qte_preview=argv[i]+14;
@@ -326,7 +386,13 @@ int main(int argc,char **argv) {
             12+(i%3-1)*.23f,0,0,0,1,.07f};
     }
     if(qte_preview) setup_qte_preview(qte_preview);
-    glutInit(&argc,argv); glutInitDisplayMode(GLUT_DOUBLE|GLUT_RGBA|GLUT_DEPTH);
+    if(role && !lan_start(&lan,role,ip,LAN_PORT)) {
+        fprintf(stderr,"Falha ao iniciar LAN (TCP %d). Confira o IPv4 ou se a porta ja esta em uso.\n",LAN_PORT);
+        return EXIT_FAILURE;
+    }
+    if(role==LAN_HOST) enemies_toggle(&enemies);
+    int glut_argc=1;
+    glutInit(&glut_argc,argv); glutInitDisplayMode(GLUT_DOUBLE|GLUT_RGBA|GLUT_DEPTH);
     glutInitWindowSize(width,height); glutCreateWindow("A Casa");
     glutSetOption(GLUT_ACTION_ON_WINDOW_CLOSE,GLUT_ACTION_GLUTMAINLOOP_RETURNS);
     glutIgnoreKeyRepeat(1);
@@ -338,5 +404,5 @@ int main(int argc,char **argv) {
     glutKeyboardFunc(key_down); glutKeyboardUpFunc(key_up);
     glutPassiveMotionFunc(mouse_move); glutMotionFunc(mouse_move); glutMouseFunc(mouse_click);
     glutEntryFunc(entry); capture(1); last_ms=glutGet(GLUT_ELAPSED_TIME); glutTimerFunc(8,timer,0);
-    glutMainLoop(); return 0;
+    glutMainLoop(); lan_close(&lan); return 0;
 }

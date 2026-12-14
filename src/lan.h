@@ -1,0 +1,42 @@
+#ifndef LAN_H
+#define LAN_H
+
+#include "grapple.h"
+#include <stddef.h>
+#include <stdint.h>
+
+#define LAN_PORT 27840
+#define LAN_FRAME 16384
+enum { LAN_OFF, LAN_HOST, LAN_GUEST };
+enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8 };
+
+typedef struct {
+    float yaw, pitch, forward, side;
+    unsigned actions, interact;
+} LanInput;
+
+typedef struct {
+    Grapple grab;
+    int health, last_headshot;
+    float feedback, hurt;
+} LanPlayer;
+
+typedef struct {
+    uintptr_t listener, socket;
+    int role, connected, ready, connecting, remote_health;
+    float elapsed, send_clock, idle;
+    unsigned char rx[LAN_FRAME], tx[LAN_FRAME];
+    size_t used, sent, length;
+    Game remote;
+    LanPlayer guest;
+    LanInput incoming, outgoing;
+    float aim_yaw, aim_pitch;
+    char status[96];
+} Lan;
+
+int lan_start(Lan *lan, int role, const char *ip, unsigned short port);
+void lan_close(Lan *lan);
+void lan_poll(Lan *lan, Game *game, World *world, Enemies *enemies, float dt);
+void lan_host_step(Lan *lan, Game *host, World *world, Enemies *enemies,
+                   const LanInput *input, float dt);
+#endif

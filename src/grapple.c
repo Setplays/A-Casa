@@ -72,7 +72,7 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
     if(!grapple_animating(e)) return;
     if(q->owner<0||q->owner>=MAX_ZOMBIES) { q->state=GRAB_NONE; return; }
     Zombie *z=&e->zombies[q->owner];
-    if((q->state==GRAB_ENTER||q->state==GRAB_MASH) &&
+    if((q->state>=GRAB_ENTER && q->state<=GRAB_PUSH) &&
        (z->state==Z_UNUSED||z->state==Z_DEAD)) {
         z->grab_pose=z->bite_pose=z->knock_pose=0; q->state=GRAB_NONE; q->owner=-1; q->key_held=0; q->cooldown=1; return;
     }

@@ -1,0 +1,11 @@
+/a_casa
+/a_casa.exe
+/test_game
+/test_grapple
+/test_integration
+/test_lan
+/test_zombies
+/test_*.exe
+/build/
+/build-tests/
+*.o

@@ -26,8 +26,41 @@ Depois execute os comandos de compilação acima. O terminal UCRT64 encontra as 
 Compilação direta, sem Make:
 
 ```sh
-gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lm
+gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lws2_32 -lm
 ```
+
+## Cooperativo em rede local
+
+Compile a mesma versão nos dois computadores. Abra um terminal na pasta do executável. No computador anfitrião, execute:
+
+```sh
+./a_casa.exe --host
+```
+
+No anfitrião, use `ipconfig` para localizar o endereço IPv4 do adaptador Wi-Fi ou Ethernet usado na partida. No segundo computador, use o IPv4 encontrado no lugar do exemplo:
+
+```sh
+./a_casa.exe --join 192.168.1.23
+```
+
+No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abra duas janelas e conecte o convidado a `127.0.0.1`.
+
+No Dev-C++, adicione `src/lan.c` ao projeto junto com os demais fontes e configure os parâmetros do linker em uma única linha:
+
+```text
+-lfreeglut -lopengl32 -lglu32 -lws2_32 -lm
+```
+
+Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável foi gerado. Se ele se chama `A Casa.exe`, os comandos são:
+
+```powershell
+& ".\A Casa.exe" --host
+& ".\A Casa.exe" --join 192.168.1.23
+```
+
+Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na porta **27840**. Se o Firewall do Windows solicitar acesso no anfitrião, permita na rede privada. Use apenas uma LAN confiável. O modo usa conexão direta, sem senha, matchmaking ou serviço pela internet.
+
+O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião controla os spawns com **Z** e pode reiniciar a partida para os dois com **T**. **Esc** libera o cursor sem pausar a partida LAN. O comando sem argumentos abre o modo solo.
 
 ## Agarrão e quick time event
 
@@ -39,7 +72,7 @@ Após uma aproximação de 0,45 s, começa o desafio:
 - A barra amarela indica o esforço; a barra vermelha indica o tempo restante.
 - Segurar E não conta como vários apertos. Pressões durante a aproximação ainda não somam esforço.
 - Durante a luta, movimento, mouse, pulo, arma, recarga e interação com portas ficam bloqueados. E é reservado ao desafio.
-- Esc pausa a luta e o cronômetro. Para continuar, pressione Esc ou clique fora do botão de spawn.
+- No modo solo, Esc pausa a luta e o cronômetro. Para continuar, pressione Esc ou clique fora do botão de spawn.
 - Outros zumbis e novos spawns aguardam o desfecho do encontro, evitando agarrões simultâneos.
 
 **Sucesso:** o jogador dá um soco, estende os braços e empurra o zumbi. O empurrão respeita paredes e outros inimigos; ele pode parar antes de percorrer toda a distância se houver obstáculo. O zumbi fica brevemente atordoado, e há uma proteção de 4 s contra um novo agarrão. Rastejantes voltam a rastejar. O soco serve para abrir espaço; a regra de três tiros no corpo continua contando apenas os disparos.
