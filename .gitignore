@@ -9,3 +9,5 @@
 /build/
 /build-tests/
 *.o
+
+/A_Casa_Setup.exe

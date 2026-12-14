@@ -36,6 +36,8 @@ typedef struct {
 
 int lan_start(Lan *lan, int role, const char *ip, unsigned short port);
 void lan_close(Lan *lan);
+int lan_valid_ipv4(const char *text);
+size_t lan_local_ipv4(char (*addresses)[16],size_t capacity);
 void lan_poll(Lan *lan, Game *game, World *world, Enemies *enemies, float dt);
 void lan_host_step(Lan *lan, Game *host, World *world, Enemies *enemies,
                    const LanInput *input, float dt);

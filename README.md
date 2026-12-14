@@ -2,6 +2,16 @@
 
 Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens e efeitos usam geometria simples, sem modelos ou texturas externas.
 
+## Instalar e jogar no Windows
+
+Execute o instalador `A_Casa_Setup.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
+
+- **Jogo solo** inicia uma partida individual.
+- **Configurações** ajusta a sensibilidade do mouse de 25% a 300%. O jogo guarda o valor para a próxima abertura.
+- **Multiplayer → Hospedar** inicia uma partida na rede local. A porta padrão é **27840**. Aperte **Esc → Multiplayer** para ver os endereços IPv4 do anfitrião e a porta da sessão.
+- No segundo computador, abra **Multiplayer**, digite o IPv4 e a porta informados pelo anfitrião e selecione **Conectar**. Os computadores devem estar na mesma rede. Se o Windows pedir acesso ao jogo pelo Firewall, permita na rede privada.
+- **Esc** abre o menu da partida. **Jogar** volta ao jogo, e **Retornar à tela inicial** encerra a sessão atual. Uma partida LAN continua enquanto o menu está aberto.
+
 ## Configurar e executar no Windows
 
 Extraia `A_Casa.zip`. A pasta `A_Casa` contém `Makefile`, `README.md` e `src`. Abra **MSYS2 UCRT64** e, se extraiu em Downloads, execute:
@@ -13,7 +23,7 @@ make
 ```
 
 
-O executável desta versão é **`a_casa.exe`**. Este pacote contém fontes e testes; não inclui um `.exe` Windows pré-compilado.
+O executável desta versão é **`a_casa.exe`**. Esta seção descreve a compilação a partir do código-fonte.
 
 Para uma instalação inicial, instale [MSYS2](https://www.msys2.org/), abra **MSYS2 UCRT64**, atualize com `pacman -Syu` (reabra o terminal se solicitado) e instale:
 
@@ -26,12 +36,12 @@ Depois execute os comandos de compilação acima. O terminal UCRT64 encontra as 
 Compilação direta, sem Make:
 
 ```sh
-gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lws2_32 -lm
+gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lm
 ```
 
 ## Cooperativo em rede local
 
-Compile a mesma versão nos dois computadores. Abra um terminal na pasta do executável. No computador anfitrião, execute:
+Use a mesma versão nos dois computadores. Como alternativa ao menu, abra um terminal na pasta do executável. No computador anfitrião, execute:
 
 ```sh
 ./a_casa.exe --host
@@ -48,7 +58,7 @@ No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abr
 No Dev-C++, adicione `src/lan.c` ao projeto junto com os demais fontes e configure os parâmetros do linker em uma única linha:
 
 ```text
--lfreeglut -lopengl32 -lglu32 -lws2_32 -lm
+-lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lm
 ```
 
 Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável foi gerado. Se ele se chama `A Casa.exe`, os comandos são:
@@ -60,7 +70,7 @@ Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável fo
 
 Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na porta **27840**. Se o Firewall do Windows solicitar acesso no anfitrião, permita na rede privada. Use apenas uma LAN confiável. O modo usa conexão direta, sem senha, matchmaking ou serviço pela internet.
 
-O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião controla os spawns com **Z** e pode reiniciar a partida para os dois com **T**. **Esc** libera o cursor sem pausar a partida LAN. O comando sem argumentos abre o modo solo.
+O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião controla os spawns com **Z** e pode reiniciar a partida para os dois com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
 
 ## Agarrão e quick time event
 
@@ -115,7 +125,7 @@ Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T 
 | C | Reiniciar animação da chaminé |
 | F | Emitir fumaça |
 | H | Mostrar/ocultar ajuda |
-| Esc | Pausar/liberar mouse ou retomar |
+| Esc | Abrir o menu de pausa ou retomar |
 | Q / fechar janela | Sair |
 
 ## Linux — Debian/Ubuntu
@@ -205,3 +215,22 @@ Ajuste `QTE_TAPS` e `QTE_SECONDS` em `grapple.h` para mudar a dificuldade. Outro
 As animações são procedurais com blocos, adequadas ao escopo pequeno da apresentação. As colisões são horizontais com chão e teto simples: não há escadas, andares, terreno irregular ou animação esquelética. A navegação e o corpo rastejante usam aproximações que podem limitar o deslocamento em espaços apertados.
 
 Referências de configuração: [FreeGLUT](https://freeglut.sourceforge.net/docs/api.php), [MSYS2](https://www.msys2.org/docs/environments/) e [pacote FreeGLUT UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-freeglut).
+
+
+## Gerar o instalador
+
+Compile uma versão gráfica Windows x64 com MinGW-w64 e FreeGLUT ligado estaticamente. Com a pasta de cabeçalhos e o arquivo `libfreeglut_static.a` do FreeGLUT já construído para o mesmo compilador, o comando no terminal MinGW é:
+
+```sh
+gcc -std=c11 -O2 -DFREEGLUT_STATIC -Isrc -I/c/caminho/para/freeglut/include \
+    src/main.c src/lan.c src/zombie_render.c src/grapple_render.c \
+    src/game.c src/world.c src/zombies.c src/grapple.c \
+    /c/caminho/para/libfreeglut_static.a -mwindows -static -s \
+    -lopengl32 -lglu32 -lgdi32 -lwinmm -lws2_32 -liphlpapi -lm -o a_casa.exe
+```
+
+Com o NSIS instalado, gere o pacote pelo PowerShell na pasta do projeto. Substitua o caminho da licença pelo `COPYING` do FreeGLUT usado na compilação:
+
+```powershell
+makensis "/DGAME_EXE=$PWD\a_casa.exe" "/DFREEGLUT_LICENSE=C:\freeglut\COPYING" "/DSETUP_EXE=$PWD\A_Casa_Setup.exe" installer/A_Casa.nsi
+```

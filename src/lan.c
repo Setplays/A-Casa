@@ -1,11 +1,13 @@
 /* TCP local, com frames limitados e serializacao explicita independente do ABI. */
 #include "lan.h"
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <iphlpapi.h>
 typedef SOCKET Sock;
 typedef int SockLength;
 #define BAD INVALID_SOCKET
@@ -14,6 +16,7 @@ typedef int SockLength;
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <ifaddrs.h>
 #include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/socket.h>
@@ -93,6 +96,54 @@ static void wire_snapshot(Wire *w,Lan *l,Game *g,World *world,Enemies *e) {
 }
 #undef F
 #undef I
+
+int lan_valid_ipv4(const char *text) {
+    struct in_addr address;
+    return text && inet_pton(AF_INET,text,&address)==1;
+}
+
+static void record_ipv4(char (*out)[16],size_t cap,size_t *used,const struct sockaddr_in *a) {
+    unsigned first=ntohl(a->sin_addr.s_addr)>>24;
+    if(first==0 || first==127 || *used>=cap) return;
+    char ip[16];
+    if(!inet_ntop(AF_INET,&a->sin_addr,ip,sizeof ip)) return;
+    for(size_t i=0;i<*used;i++) if(strcmp(out[i],ip)==0) return;
+    strcpy(out[(*used)++],ip);
+}
+
+size_t lan_local_ipv4(char (*out)[16],size_t cap) {
+    size_t used=0;
+#ifdef _WIN32
+    ULONG bytes=15360;
+    IP_ADAPTER_ADDRESSES *adapters=malloc(bytes);
+    if(!adapters) return 0;
+    ULONG result=GetAdaptersAddresses(AF_INET,GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|
+        GAA_FLAG_SKIP_DNS_SERVER,NULL,adapters,&bytes);
+    if(result==ERROR_BUFFER_OVERFLOW) {
+        free(adapters);
+        adapters=malloc(bytes);
+        if(!adapters) return 0;
+        result=GetAdaptersAddresses(AF_INET,GAA_FLAG_SKIP_ANYCAST|GAA_FLAG_SKIP_MULTICAST|
+            GAA_FLAG_SKIP_DNS_SERVER,NULL,adapters,&bytes);
+    }
+    if(result==NO_ERROR) for(IP_ADAPTER_ADDRESSES *a=adapters;a;a=a->Next) {
+        if(a->OperStatus!=IfOperStatusUp) continue;
+        for(IP_ADAPTER_UNICAST_ADDRESS *u=a->FirstUnicastAddress;u;u=u->Next)
+            if(u->Address.lpSockaddr && u->Address.lpSockaddr->sa_family==AF_INET)
+                record_ipv4(out,cap,&used,(struct sockaddr_in *)u->Address.lpSockaddr);
+    }
+    free(adapters);
+#else
+    struct ifaddrs *interfaces=NULL;
+    if(getifaddrs(&interfaces)==0) {
+        for(struct ifaddrs *i=interfaces;i;i=i->ifa_next)
+            if(i->ifa_addr && i->ifa_addr->sa_family==AF_INET)
+                record_ipv4(out,cap,&used,(struct sockaddr_in *)i->ifa_addr);
+        freeifaddrs(interfaces);
+    }
+#endif
+    return used;
+}
 
 static int pending(void) {
 #ifdef _WIN32

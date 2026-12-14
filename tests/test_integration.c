@@ -67,6 +67,36 @@ int main(int argc,char **argv) {
     }
     key_down('t',0,0);
     assert(enemies.grab.state==GRAB_NONE && enemies.grab.blood==0 && enemies.health==100);
+    /* Menus usam as mesmas coordenadas normalizadas em qualquer janela. */
+    go_home();
+    assert(screen==HOME && !locked);
+    menu_click(width/2,height*365/600);
+    assert(screen==SETTINGS);
+    menu_click(width*530/960,height/2);
+    assert(sensitivity>200);
+    menu_click(width/2,height*350/600);
+    assert(sensitivity==100);
+    load_sensitivity(); assert(sensitivity==100);
+    menu_click(width/2,height*410/600);
+    menu_click(width/2,height*310/600);
+    assert(screen==MULTIPLAYER);
+    start_lan(LAN_GUEST);
+    assert(!lan.role && strstr(menu_status,"IPv4"));
+    for(const char *ip="127.0.0.1";*ip;ip++) menu_key((unsigned char)*ip);
+    assert(strcmp(address,"127.0.0.1")==0);
+    snprintf(port_text,sizeof port_text,"%d",LAN_PORT+2);
+    start_lan(LAN_HOST);
+    assert(lan.role==LAN_HOST && screen==PLAY && locked && session_port==LAN_PORT+2);
+    key_down(27,0,0);
+    assert(screen==PAUSE && !locked);
+    menu_click(width/2,height*310/600);
+    assert(screen==SESSION && !locked);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    menu_key(27); assert(screen==PAUSE);
+    menu_click(width/2,height*365/600);
+    assert(screen==HOME && !lan.role);
+    menu_click(width/2,height*250/600);
+    assert(screen==PLAY && !lan.role && locked);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;

@@ -3,7 +3,7 @@ CFLAGS = -std=c11 -O2 -Wall -Wextra -Wpedantic
 CPPFLAGS = -Isrc
 LDLIBS = -lglut -lGLU -lGL -lm
 ifeq ($(OS),Windows_NT)
-LDLIBS = -lfreeglut -lopengl32 -lglu32 -lws2_32 -lm
+LDLIBS = -lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lm
 EXE = .exe
 endif
 .PHONY: all test test-zombies test-grapple test-integration clean
@@ -31,5 +31,5 @@ test-grapple: tests/test_grapple.c src/game.c src/world.c src/zombies.c src/grap
 .PHONY: test-lan
 test: test-lan
 test-lan: tests/test_lan.c src/lan.c src/game.c src/world.c src/zombies.c src/grapple.c src/lan.h
-	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) -o test_lan$(EXE) $(if $(EXE),-lws2_32) -lm
+	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG $(filter %.c,$^) -o test_lan$(EXE) $(if $(EXE),-lws2_32 -liphlpapi) -lm
 	./test_lan$(EXE)
