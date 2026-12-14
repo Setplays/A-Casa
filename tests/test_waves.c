@@ -69,8 +69,9 @@ int main(void) {
     wave_tick(&e,(Game *[]){&a,&b},2,2,.01f); assert(e.wave.rest==0 && e.wave.number==2 && e.wave.pending==12);
     assert(weapons[PISTOL].ammo_price==25 && weapons[SHOTGUN].ammo_price==40);
     assert(weapons[RIFLE].ammo_price==50 && weapons[SNIPER].ammo_price==150);
-    a.wallet=1800; assert(game_buy(&a,SNIPER) && a.wallet==600 && a.weapon==SNIPER);
-    assert(game_buy(&a,WEAPONS+SNIPER) && a.wallet==450);
+    assert(weapons[PISTOL].price==0 && weapons[SHOTGUN].price==250 && weapons[RIFLE].price==350);
+    a.wallet=1800; assert(game_buy(&a,SNIPER) && a.wallet==1200 && a.weapon==SNIPER);
+    assert(game_buy(&a,WEAPONS+SNIPER) && a.wallet==1050);
     assert(!game_buy(&a,SNIPER)); assert(game_equip(&a,PISTOL) && a.magazine==12);
     puts("OK: ondas/votos, economia, armas, variantes, resgate, tentaculo, infeccao e vacina.");
 }

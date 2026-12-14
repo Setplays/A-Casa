@@ -190,6 +190,53 @@ static void test_four_players(void) {
     lan_close(&extra[0]);
 }
 
+static void test_delayed_network(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    ea.wave.enabled=ea.spawning=0; tick(30);
+    assert(host.peers[1].length<1600);
+    float start_x=b.x;
+    guest.outgoing.yaw=-90;
+    guest.outgoing.side=1;
+    /* Os comandos e as atualizacoes passam 180 ms em transito. */
+    for(int i=0;i<22;i++) {
+        lan_poll(&guest,&b,&wb,&eb,LAN_TICK);
+        lan_host_step(&host,&a,&wa,&ea,&keys,LAN_TICK);
+    }
+    Game view=lan_view_game(&guest,&b,&wb);
+    assert(view.x>start_x+.75f && fabsf(b.x-start_x)<.01f);
+    assert(fabsf(host.members[1].game.x-start_x)<.01f);
+
+    /* Entrega em rajadas irregulares. A presenca local continua fluida. */
+    for(int i=0;i<100;i++) {
+        float before=lan_view_game(&guest,&b,&wb).x;
+        lan_poll(&guest,&b,&wb,&eb,LAN_TICK);
+        if(i%15==0 || i%15==5) lan_poll(&host,&a,&wa,&ea,i%15==0?10*LAN_TICK:5*LAN_TICK);
+        lan_host_step(&host,&a,&wa,&ea,&keys,LAN_TICK);
+        view=lan_view_game(&guest,&b,&wb);
+        assert(fabsf(view.x-before)<.25f);
+    }
+    guest.outgoing.side=0; tick(85);
+    assert(fabsf(lan_view_game(&guest,&b,&wb).x-b.x)<.08f);
+
+    float prior=a.x;
+    a.x+=.75f;
+    for(int i=0;i<24 && fabsf(guest.members[0].game.x-prior)<.1f;i++) tick(1);
+    assert(guest.members[0].game.x==a.x);
+    float blended=lan_view_member(&guest,0).x;
+    assert(fabsf(blended-prior)<.08f);
+    tick(2);
+    assert(lan_view_member(&guest,0).x>blended && lan_view_member(&guest,0).x<a.x);
+    tick(24);
+    assert(fabsf(lan_view_member(&guest,0).x-a.x)<.02f);
+
+    /* Deteccao de parede usa o mesmo movimento do anfitriao. */
+    host.members[1].game.x=MAP_EDGE-PLAYER_RADIUS-.2f; tick(25);
+    guest.outgoing.side=1;
+    for(int i=0;i<22;i++) lan_poll(&guest,&b,&wb,&eb,LAN_TICK);
+    assert(lan_view_game(&guest,&b,&wb).x<=MAP_EDGE-PLAYER_RADIUS+.01f);
+    guest.outgoing.side=0;
+}
+
 int main(void) {
     game_init(&a); game_init(&b);
     world_init(&wa); world_init(&wb);
@@ -243,7 +290,7 @@ int main(void) {
     host.members[1].game.wallet=1000; tick(15);
     assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1000);
     guest.outgoing.buy=RIFLE+1; tick(15);
-    assert(b.weapon==RIFLE && b.wallet==300 && a.weapon==PISTOL);
+    assert(b.weapon==RIFLE && b.wallet==650 && a.weapon==PISTOL);
     guest.outgoing.actions=LAN_VOTE; tick(15);
     assert(eb.wave.votes==2 && eb.wave.rest>0);
     keys.actions=LAN_VOTE; tick(1); keys.actions=0; tick(15);
@@ -252,6 +299,7 @@ int main(void) {
     assert(b.wallet==1000 && b.weapon==RIFLE);
     test_rescue();
     test_four_players();
+    test_delayed_network();
     lan_close(&guest); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores.");
+    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");
 }

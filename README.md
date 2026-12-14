@@ -72,6 +72,8 @@ Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na
 
 O HUD mostra a ocupação da sala e o seu número de jogador. Os companheiros têm cores diferentes. Todos compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas os parceiros podem agir. O anfitrião pode reiniciar a partida para todos com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
 
+Para reduzir as travadas em conexões como o Radmin, o convidado aplica o próprio movimento imediatamente e ajusta a posição conforme as confirmações do anfitrião. Os movimentos dos companheiros e zumbis são suavizados entre atualizações. O HUD indica quando o fluxo de atualizações atrasa. Disparos, acertos, compras e interações ainda dependem da confirmação do anfitrião. Todos precisam usar a mesma compilação.
+
 Se um jogador cair, um companheiro pode chegar perto e segurar **E** por **3 segundos** para levantá-lo com **50 de vida**. Soltar a tecla ou sair do alcance interrompe o progresso. Pressione **G** para arrastar o corpo e **G** de novo para soltá-lo antes de reanimar. Quem arrasta anda mais devagar, pode abrir portas com **E** e continua sujeito aos ataques da horda. Você interage com o companheiro caído mais próximo disponível. Se todos caírem, o anfitrião pode reiniciar com **T**.
 
 ## Ondas e loja
@@ -91,9 +93,9 @@ Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores 
 | Arma | Preço | Munição | Funcionamento |
 |---|---:|---:|---|
 | Pistola | Inicial | $25 por 36 | Um disparo por clique. |
-| Escopeta | $500 | $40 por 16 | Quatro projéteis espalhados por disparo. |
-| M4A4 | $700 | $50 por 60 | Automática. Cada impacto vale dois. |
-| AWP | $1.200 | $150 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
+| Escopeta | $250 | $40 por 16 | Quatro projéteis espalhados por disparo. |
+| M4A4 | $350 | $50 por 60 | Automática. Cada impacto vale dois. |
+| AWP | $600 | $150 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
 
 Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão em todos os PCs. O protocolo de quatro jogadores mudou em relação à edição anterior.
 

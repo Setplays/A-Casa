@@ -127,7 +127,7 @@ int main(int argc,char **argv) {
     display(); assert(glGetError()==GL_NO_ERROR);
     menu_click(width*350/960,height*317/600);
     simulation_step(1.0f/120);
-    assert(game.weapon==RIFLE && game.wallet==500);
+    assert(game.weapon==RIFLE && game.wallet==850);
     menu_key('v');
     simulation_step(1.0f/120);
     assert(screen==PLAY && enemies.wave.number==2);

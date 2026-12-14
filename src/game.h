@@ -40,5 +40,6 @@ int game_shoot(Game *g);
 int game_reload(Game *g);
 int game_near_door(const Game *g,const World *w);
 void game_interact(Game *g,World *w);
+void game_move(Game *g,const World *w,float dt,float forward,float side,int jump);
 void game_update(Game *g,World *w,float dt,float forward,float side,int jump);
 #endif

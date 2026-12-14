@@ -8,6 +8,8 @@
 #define LAN_PORT 27840
 #define LAN_FRAME 16384
 #define LAN_PLAYERS 4
+#define LAN_MOVE_HISTORY 42
+#define LAN_TICK (1.0f/120)
 #define LAN_REVIVE_SECONDS 3.0f
 enum { LAN_OFF, LAN_HOST, LAN_GUEST };
 enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_FIRE=32,
@@ -16,6 +18,7 @@ enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_
 typedef struct {
     float yaw, pitch, forward, side;
     unsigned actions, interact, buy, equip;
+    uint32_t move_id;
 } LanInput;
 
 typedef struct {
@@ -37,7 +40,29 @@ typedef struct {
     unsigned char rx[LAN_FRAME], tx[LAN_FRAME];
     size_t used, sent, length;
     LanInput incoming;
+    uint32_t applied_move, applied_steps;
 } LanPeer;
+
+typedef struct { float x,y,z,yaw; } LanPose;
+
+typedef struct {
+    LanPose from,to;
+    int kind;
+} LanMotion;
+
+typedef struct {
+    uint32_t id,step;
+    float yaw,forward,side;
+    int jump;
+} LanMove;
+
+typedef struct {
+    Game game;
+    LanMove history[LAN_MOVE_HISTORY], control;
+    unsigned next,count;
+    float time, offset_x, offset_y, offset_z;
+    int running, jumped, jump_pending;
+} LanPrediction;
 
 typedef struct {
     uintptr_t listener;
@@ -46,6 +71,10 @@ typedef struct {
     LanPeer peers[LAN_PLAYERS];
     LanMember members[LAN_PLAYERS];
     LanInput outgoing;
+    LanPrediction prediction;
+    LanMotion member_motion[LAN_PLAYERS], zombie_motion[MAX_ZOMBIES];
+    uint32_t match_epoch;
+    float snapshot_age, snapshot_span;
     float aim_yaw, aim_pitch;
     char status[96];
 } Lan;
@@ -55,6 +84,9 @@ void lan_close(Lan *lan);
 int lan_valid_ipv4(const char *text);
 size_t lan_local_ipv4(char (*addresses)[16],size_t capacity);
 void lan_poll(Lan *lan, Game *game, World *world, Enemies *enemies, float dt);
+Game lan_view_game(const Lan *lan,const Game *game,const World *world);
+LanPose lan_view_member(const Lan *lan,int slot);
+void lan_view_zombies(const Lan *lan,Zombie output[],const Zombie input[]);
 int lan_rescue_target(const Lan *lan, const World *world, const Game *player);
 int lan_grabbed_player(const Lan *lan, int attacker);
 int lan_dragged_body(const Lan *lan, int rescuer);

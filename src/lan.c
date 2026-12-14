@@ -58,15 +58,15 @@ static void number(Wire *w,float *value) {
     }
 }
 
-enum { INPUT_SIGNATURE=0x41430501u, SNAPSHOT_SIGNATURE=0x41430502u, FULL_SIGNATURE=0x41430503u };
+enum { INPUT_SIGNATURE=0x41430601u, SNAPSHOT_SIGNATURE=0x41430602u, FULL_SIGNATURE=0x41430603u };
 
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
 static void wire_input(Wire *w,LanInput *i) {
-    F(i->yaw); F(i->pitch); F(i->forward); F(i->side); I(i->actions); I(i->interact); I(i->buy); I(i->equip);
+    F(i->yaw); F(i->pitch); F(i->forward); F(i->side); I(i->move_id); I(i->actions); I(i->interact); I(i->buy); I(i->equip);
 }
 static void wire_game(Wire *w,Game *g) {
-    F(g->x); F(g->y); F(g->z); F(g->yaw); F(g->pitch); F(g->bob);
+    F(g->x); F(g->y); F(g->z); F(g->yaw); F(g->pitch); F(g->bob); F(g->vy); I(g->grounded);
     F(g->flash_left); F(g->reload_left); F(g->chimney);
     I(g->magazine); I(g->reserve); I(g->reloading);
     for(int j=0;j<MAX_HOUSES;j++) I(g->ammo_taken[j]);
@@ -86,10 +86,29 @@ static void use_player(Enemies *e,LanPlayer p) {
     e->feedback=p.feedback; e->hurt=p.hurt;
 }
 
-static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e) {
+static void wire_dirt(Wire *w,Enemies *e) {
+    /* Particulas sao visuais. Envia somente as ativas mais recentes. */
+    enum { DIRT_LIMIT=96 };
+    int index[DIRT_LIMIT], count=0;
+    if(!w->read) for(int i=0;i<MAX_DIRT && count<DIRT_LIMIT;i++) {
+        int j=(e->dirt_cursor-1-i+MAX_DIRT)%MAX_DIRT;
+        if(e->dirt[j].life>0) index[count++]=j;
+    }
+    I(count);
+    if(count<0 || count>DIRT_LIMIT) { w->valid=0; return; }
+    for(int i=0;i<count;i++) {
+        Dirt *d=&e->dirt[w->read?i:index[i]];
+        F(d->life); F(d->x); F(d->y); F(d->z); F(d->size);
+    }
+    if(w->read) for(int i=count;i<MAX_DIRT;i++) e->dirt[i].life=0;
+}
+
+static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e,
+                          uint32_t *move_id,uint32_t *move_steps) {
     I(slot);
     if(slot<1 || slot>=LAN_PLAYERS) { w->valid=0; return; }
     if(w->read) l->slot=slot;
+    I(l->match_epoch); I(*move_id); I(*move_steps);
     for(int j=0;j<LAN_PLAYERS;j++) {
         LanMember *m=&l->members[j];
         I(m->active);
@@ -122,11 +141,7 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e) {
         if(z->held==2) { F(z->tether_x); F(z->tether_y); F(z->tether_z); }
         if(z->kind<0||z->kind>INFECTIOUS) { z->kind=COMMON; w->valid=0; }
     }
-    for(int j=0;j<MAX_DIRT;j++) {
-        Dirt *d=&e->dirt[j]; F(d->life);
-        if(d->life<=0) continue;
-        F(d->x); F(d->y); F(d->z); F(d->size);
-    }
+    wire_dirt(w,e);
 }
 #undef F
 #undef I
@@ -218,6 +233,7 @@ static void drop_client(Lan *l,const char *status) {
     close_peer(&l->peers[0]);
     l->connected=l->ready=l->connecting=0;
     l->outgoing=(LanInput){0};
+    l->prediction.running=0;
     memset(l->members,0,sizeof l->members);
     strcpy(l->status,status);
 }
@@ -326,6 +342,7 @@ static void accept_guests(Lan *l) {
 }
 
 static void apply_input(LanInput *dest,LanInput i) {
+    dest->move_id=i.move_id;
     dest->yaw=fmodf(i.yaw,360); dest->pitch=fmaxf(-85,fminf(85,i.pitch));
     dest->forward=fmaxf(-1,fminf(1,i.forward)); dest->side=fmaxf(-1,fminf(1,i.side));
     dest->actions&=~(LAN_AUTO_FIRE|LAN_REVIVE);
@@ -334,6 +351,151 @@ static void apply_input(LanInput *dest,LanInput i) {
     if(i.equip && i.equip<=WEAPONS) dest->equip=i.equip;
     dest->interact+=i.interact>QTE_TAPS?QTE_TAPS:i.interact;
     if(dest->interact>QTE_TAPS) dest->interact=QTE_TAPS;
+}
+
+static LanPose game_pose(const Game *g) {
+    return (LanPose){g->x,g->y,g->z,g->yaw};
+}
+
+static LanPose blend_pose(LanMotion m,float t) {
+    float angle=remainderf(m.to.yaw-m.from.yaw,360);
+    return (LanPose){m.from.x+(m.to.x-m.from.x)*t, m.from.y+(m.to.y-m.from.y)*t,
+                     m.from.z+(m.to.z-m.from.z)*t, m.from.yaw+angle*t};
+}
+
+static float snapshot_fraction(const Lan *l) {
+    return l->snapshot_span>0?fminf(1,l->snapshot_age/l->snapshot_span):1;
+}
+
+static void set_motion(LanMotion *m,LanPose target,int kind,float progress,int reset) {
+    LanPose current=blend_pose(*m,progress);
+    if(reset || kind!=m->kind || hypotf(current.x-target.x,current.z-target.z)>2.0f)
+        current=target;
+    *m=(LanMotion){current,target,kind};
+}
+
+static void refresh_motion(Lan *l,const Enemies *e,int reset) {
+    float progress=snapshot_fraction(l);
+    for(int i=0;i<LAN_PLAYERS;i++) {
+        const LanMember *m=&l->members[i];
+        int kind=m->active?(m->player.health>0?1:2):0;
+        set_motion(&l->member_motion[i],game_pose(&m->game),kind,progress,reset);
+    }
+    for(int i=0;i<MAX_ZOMBIES;i++) {
+        const Zombie *z=&e->zombies[i];
+        set_motion(&l->zombie_motion[i],(LanPose){.x=z->x,.z=z->z,.yaw=z->yaw},z->state,progress,reset);
+    }
+    if(reset) l->snapshot_span=1.0f/30;
+    else if(l->snapshot_age>.012f) {
+        float interval=fminf(.10f,fmaxf(1.0f/30,l->snapshot_age));
+        l->snapshot_span+=.30f*(interval-l->snapshot_span);
+    }
+    l->snapshot_age=0;
+}
+
+LanPose lan_view_member(const Lan *l,int slot) {
+    if(l->role!=LAN_GUEST) return game_pose(&l->members[slot].game);
+    return blend_pose(l->member_motion[slot],snapshot_fraction(l));
+}
+
+void lan_view_zombies(const Lan *l,Zombie output[],const Zombie input[]) {
+    float progress=snapshot_fraction(l);
+    for(int i=0;i<MAX_ZOMBIES;i++) {
+        output[i]=input[i];
+        if(l->role!=LAN_GUEST || !l->ready) continue;
+        LanPose pose=blend_pose(l->zombie_motion[i],progress);
+        output[i].x=pose.x; output[i].z=pose.z; output[i].yaw=pose.yaw;
+    }
+}
+
+static int can_predict(const Lan *l,const Game *g,const Enemies *e) {
+    return l->ready && e->health>0 && !grapple_busy(e) && !g->frenzy &&
+           !infection_warning(g) && !l->members[l->slot].drag_owner;
+}
+
+static void simulate_move(Game *g,const World *w,LanMove m) {
+    g->yaw=m.yaw;
+    game_move(g,w,LAN_TICK,m.forward,m.side,m.jump);
+}
+
+static void predict_motion(Lan *l,const Game *g,const World *w,const Enemies *e,float dt) {
+    LanPrediction *p=&l->prediction;
+    int allowed=can_predict(l,g,e);
+    if(!allowed) {
+        p->running=0; p->count=0; p->time=0; p->jump_pending=0;
+        return;
+    }
+    int dragging=lan_dragged_body(l,l->slot)>=0;
+    float forward=l->outgoing.forward, side=l->outgoing.side;
+    if(dragging) {
+        float scale=.5f/fmaxf(1,hypotf(forward,side));
+        forward*=scale; side*=scale;
+    }
+    int jump=!dragging && !p->jumped && (l->outgoing.actions&LAN_JUMP);
+    float yaw=l->outgoing.yaw;
+    if(!p->running || forward!=p->control.forward || side!=p->control.side ||
+       ((forward || side) && yaw!=p->control.yaw) || jump) {
+        p->control=(LanMove){.id=p->control.id+1,.yaw=yaw,.forward=forward,.side=side};
+    }
+    l->outgoing.move_id=p->control.id;
+    if(jump) p->jump_pending=p->jumped=1;
+    if(!p->running) {
+        p->game=*g; p->running=1;
+        p->offset_x=p->offset_y=p->offset_z=0;
+    }
+
+    float decay=expf(-dt*16);
+    p->offset_x*=decay; p->offset_y*=decay; p->offset_z*=decay;
+    /* Em interrupcoes longas, limita o quanto a camera pode se afastar. */
+    if(l->snapshot_age>.35f) { p->time=0; p->jump_pending=0; return; }
+    p->time+=dt;
+    while(p->time>=LAN_TICK) {
+        p->time-=LAN_TICK;
+        p->control.step++;
+        LanMove move=p->control;
+        move.jump=p->jump_pending; p->jump_pending=0;
+        p->history[p->next]=move;
+        p->next=(p->next+1)%LAN_MOVE_HISTORY;
+        if(p->count<LAN_MOVE_HISTORY) p->count++;
+        simulate_move(&p->game,w,move);
+    }
+}
+
+static void reconcile_motion(Lan *l,const Game *g,const World *w,const Enemies *e,
+                             uint32_t move_id,uint32_t steps,int reset) {
+    LanPrediction *p=&l->prediction;
+    if(reset || !p->running || !can_predict(l,g,e)) {
+        p->running=0; p->count=0; p->time=0; p->jump_pending=0;
+        return;
+    }
+    Game predicted=*g;
+    unsigned start=(p->next+LAN_MOVE_HISTORY-p->count)%LAN_MOVE_HISTORY;
+    while(p->count) {
+        LanMove m=p->history[start];
+        if((int32_t)(m.id-move_id)>0 || (m.id==move_id && m.step>steps)) break;
+        start=(start+1)%LAN_MOVE_HISTORY;
+        p->count--;
+    }
+    for(unsigned i=0;i<p->count;i++)
+        simulate_move(&predicted,w,p->history[(start+i)%LAN_MOVE_HISTORY]);
+
+    float dx=p->game.x+p->offset_x-predicted.x;
+    float dy=p->game.y+p->offset_y-predicted.y;
+    float dz=p->game.z+p->offset_z-predicted.z;
+    if(hypotf(dx,dz)>.85f || fabsf(dy)>.75f) dx=dy=dz=0;
+    p->offset_x=dx; p->offset_y=dy; p->offset_z=dz;
+    p->game=predicted;
+}
+
+Game lan_view_game(const Lan *l,const Game *g,const World *w) {
+    Game view=*g;
+    const LanPrediction *p=&l->prediction;
+    if(l->role!=LAN_GUEST || !p->running) return view;
+    view.x=p->game.x; view.y=fmaxf(EYE_HEIGHT,p->game.y+p->offset_y);
+    view.z=p->game.z; view.bob=p->game.bob;
+    float x=view.x+p->offset_x,z=view.z+p->offset_z;
+    if(!world_blocked(w,x,z,PLAYER_RADIUS)) { view.x=x; view.z=z; }
+    return view;
 }
 
 enum { PEER_OFFLINE, PEER_OK, PEER_INVALID, PEER_FULL };
@@ -352,7 +514,8 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
         l->members[slot].active=1;
     } else if(l->role==LAN_GUEST && signature==SNAPSHOT_SIGNATURE) {
         int was_held=grapple_busy(e)||g->frenzy||infection_warning(g);
-        wire_snapshot(&w,l,0,world,e);
+        uint32_t epoch=l->match_epoch, move_id=0, steps=0;
+        wire_snapshot(&w,l,0,world,e,&move_id,&steps);
         if(!w.valid || w.pos!=size) return PEER_INVALID;
         const LanMember *local=&l->members[l->slot];
         *g=local->game; use_player(e,local->player);
@@ -363,7 +526,10 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
         if(!held) {
             g->yaw=l->aim_yaw; g->pitch=l->aim_pitch;
         }
+        int reset=!l->ready || epoch!=l->match_epoch;
+        refresh_motion(l,e,reset);
         l->ready=1;
+        reconcile_motion(l,g,world,e,move_id,steps,reset);
         session_status(l);
     } else if(l->role==LAN_GUEST && signature==FULL_SIGNATURE && size==8) {
         return PEER_FULL;
@@ -377,9 +543,11 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
 static void enqueue(Lan *l,LanPeer *p,int slot,World *world,Enemies *e) {
     Wire w={p->tx,4,sizeof p->tx,0,1};
     word(&w,l->role==LAN_HOST?SNAPSHOT_SIGNATURE:INPUT_SIGNATURE);
-    if(l->role==LAN_HOST) wire_snapshot(&w,l,slot,world,e);
+    if(l->role==LAN_HOST)
+        wire_snapshot(&w,l,slot,world,e,&p->applied_move,&p->applied_steps);
     else {
         wire_input(&w,&l->outgoing);
+        l->prediction.jumped=0;
         l->outgoing.actions=l->outgoing.interact=l->outgoing.buy=l->outgoing.equip=0;
     }
     if(!w.valid) return;
@@ -404,7 +572,8 @@ static int poll_peer(Lan *l,int slot,Game *g,World *world,Enemies *e,float dt) {
             if(before==p->used) break;
         }
     }
-    if(p->sent==p->length && p->send_clock>=1.0f/30 &&
+    int replaceable=l->role==LAN_HOST && p->sent==0;
+    if((p->sent==p->length || replaceable) && p->send_clock>=1.0f/30 &&
        (l->role==LAN_GUEST || l->members[slot].active)) {
         enqueue(l,p,slot,world,e); p->send_clock=0;
     }
@@ -448,6 +617,8 @@ void lan_poll(Lan *l,Game *g,World *world,Enemies *e,float dt) {
         } else if(l->elapsed>8) drop_client(l,"LAN: tempo de conexao esgotado.");
     }
     if(!l->connected) return;
+    l->snapshot_age+=dt;
+    predict_motion(l,g,world,e,dt);
     int result=poll_peer(l,0,g,world,e,dt);
     if(result==PEER_INVALID) drop_client(l,"LAN: dados invalidos ou versao diferente.");
     else if(result==PEER_FULL) drop_client(l,"LAN: sala cheia (4 jogadores).");
@@ -716,6 +887,7 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
             l->peers[i].incoming=(LanInput){.yaw=-90};
         }
         l->ai_target=-1;
+        l->match_epoch++;
         if(waves) wave_start(e);
         return;
     }
@@ -728,8 +900,17 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
         if(!l->members[i].active) continue;
         players[i]=&l->members[i].game;
         if(i) {
-            LanInput *incoming=&l->peers[i].incoming;
+            LanPeer *peer=&l->peers[i];
+            LanInput *incoming=&peer->incoming;
             inputs[i]=*incoming;
+            if(peer->applied_move!=incoming->move_id) {
+                peer->applied_move=incoming->move_id; peer->applied_steps=0;
+            }
+            peer->applied_steps++;
+            if(peer->idle>.35f) {
+                inputs[i].forward=inputs[i].side=0;
+                inputs[i].actions&=~(LAN_AUTO_FIRE|LAN_REVIVE);
+            }
             incoming->actions&=LAN_AUTO_FIRE|LAN_REVIVE;
             incoming->interact=incoming->buy=incoming->equip=0;
         }

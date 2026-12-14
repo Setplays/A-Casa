@@ -24,9 +24,9 @@ int world_blocked(const World *w,float x,float z,float radius) {
 }
 const WeaponSpec weapons[WEAPONS]={
     {"Pistola",0,25,36,12,.23f,1.6f},
-    {"Escopeta",500,40,16,6,.85f,2.2f},
-    {"M4A4",700,50,60,30,.095f,2.0f},
-    {"AWP",1200,150,8,1,.90f,2.8f}
+    {"Escopeta",250,40,16,6,.85f,2.2f},
+    {"M4A4",350,50,60,30,.095f,2.0f},
+    {"AWP",600,150,8,1,.90f,2.8f}
 };
 int game_equip(Game *g,int weapon) {
     if(weapon<0 || weapon>=WEAPONS || !(g->owned&(1<<weapon)) || weapon==g->weapon) return 0;
@@ -78,6 +78,26 @@ void game_interact(Game *g,World *w) {
     int i=game_near_door(g,w);
     if(i>=0) w->houses[i].open=!w->houses[i].open;
 }
+void game_move(Game *g,const World *w,float dt,float forward,float side,int jump) {
+    float yaw=g->yaw*PI/180,len=sqrtf(forward*forward+side*side);
+    if(len>1) { forward/=len; side/=len; }
+    float dx=(cosf(yaw)*forward-sinf(yaw)*side)*5.0f*dt;
+    float dz=(sinf(yaw)*forward+cosf(yaw)*side)*5.0f*dt;
+    /* Eixos independentes permitem deslizar junto as paredes. */
+    if(!world_blocked(w,g->x+dx,g->z,PLAYER_RADIUS)) g->x+=dx;
+    if(!world_blocked(w,g->x,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
+    if(len>0 && g->grounded) g->bob+=9*dt;
+    if(jump && g->grounded) { g->vy=5; g->grounded=0; }
+    g->vy-=15*dt; g->y+=g->vy*dt;
+    /* Teto e verga: salto nao atravessa cobertura nem o topo da porta. */
+    for(int i=0;i<w->house_count;i++) {
+        const House *h=&w->houses[i]; float ceiling=100;
+        if(fabsf(g->x-h->x)<h->w/2+.3f && fabsf(g->z-h->z)<h->d/2+.3f) ceiling=2.85f;
+        if(fabsf(g->x-h->x)<1.0f && fabsf(g->z-(h->z+h->d/2))<.45f) ceiling=2.3f;
+        if(g->y>ceiling) { g->y=ceiling; if(g->vy>0) g->vy=0; }
+    }
+    if(g->y<=EYE_HEIGHT) { g->y=EYE_HEIGHT; g->vy=0; g->grounded=1; }
+}
 void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
     /* Quem chama usa passos fixos de 1/120s; limitacao protege chamadas externas. */
     dt=clampf(dt,0,.02f);
@@ -94,24 +114,7 @@ void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
         /* Bloqueia a animacao quando a folha encontraria o jogador. */
         if(!door_blocked(h,next,g->x,g->z,PLAYER_RADIUS+.02f)) h->door=next;
     }
-    float yaw=g->yaw*PI/180,len=sqrtf(forward*forward+side*side);
-    if(len>1) { forward/=len; side/=len; }
-    float dx=(cosf(yaw)*forward-sinf(yaw)*side)*5.0f*dt;
-    float dz=(sinf(yaw)*forward+cosf(yaw)*side)*5.0f*dt;
-    /* Eixos independentes permitem deslizar junto as paredes. */
-    if(!world_blocked(w,g->x+dx,g->z,PLAYER_RADIUS)) g->x+=dx;
-    if(!world_blocked(w,g->x,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
-    if(len>0 && g->grounded) g->bob+=9*dt;
-    if(jump && g->grounded) { g->vy=5; g->grounded=0; }
-    g->vy-=15*dt; g->y+=g->vy*dt;
-    /* Teto e verga: salto nao atravessa cobertura nem o topo da porta. */
-    for(int i=0;i<w->house_count;i++) {
-        House *h=&w->houses[i]; float ceiling=100;
-        if(fabsf(g->x-h->x)<h->w/2+.3f && fabsf(g->z-h->z)<h->d/2+.3f) ceiling=2.85f;
-        if(fabsf(g->x-h->x)<1.0f && fabsf(g->z-(h->z+h->d/2))<.45f) ceiling=2.3f;
-        if(g->y>ceiling) { g->y=ceiling; if(g->vy>0) g->vy=0; }
-    }
-    if(g->y<=EYE_HEIGHT) { g->y=EYE_HEIGHT; g->vy=0; g->grounded=1; }
+    game_move(g,w,dt,forward,side,jump);
     g->chimney=fminf(1,g->chimney+dt*.65f);
     /* Uma caixa de 24 balas em cada casa, coletada por proximidade. */
     for(int i=0;i<w->house_count;i++) {

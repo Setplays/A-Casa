@@ -16,11 +16,11 @@ static void mound(const Zombie *z) {
         glVertex3f(cosf(a+.12f)*.58f,.015f,sinf(a+.12f)*.58f); }
     glEnd(); glPopMatrix();
 }
-void draw_enemies(const Enemies *e) {
+void draw_enemies(const Enemies *e,const Zombie zombies[]) {
     /* Plano em coordenadas de mundo: esconde a parte ainda enterrada. */
     const GLdouble ground[]={0,1,0,-.012}; glClipPlane(GL_CLIP_PLANE0,ground);
     for(int i=0;i<MAX_ZOMBIES;i++) {
-        const Zombie *z=&e->zombies[i]; if(z->state==Z_UNUSED) continue;
+        const Zombie *z=&zombies[i]; if(z->state==Z_UNUSED) continue;
         if(z->state==Z_RISING) mound(z);
         ZombiePose pose=zombie_pose(z); ZombiePart parts[10]; int n=zombie_parts(z,parts);
         glEnable(GL_CLIP_PLANE0); glPushMatrix();
