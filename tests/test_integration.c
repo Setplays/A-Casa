@@ -87,6 +87,23 @@ int main(int argc,char **argv) {
     snprintf(port_text,sizeof port_text,"%d",LAN_PORT+2);
     start_lan(LAN_HOST);
     assert(lan.role==LAN_HOST && screen==PLAY && locked && session_port==LAN_PORT+2);
+    /* As teclas e o HUD usam o mesmo estado de resgate da partida LAN. */
+    lan.ready=1;
+    game.x=6; game.z=8;
+    game_init(&lan.remote); lan.remote.x=6; lan.remote.z=9.3f;
+    lan.guest.health=0; lan.guest.grab.state=GRAB_DEAD;
+    key_down('g',0,0); simulation_step(1.0f/120);
+    assert(lan.drag_owner==LAN_HOST);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    key_up('g',0,0); key_down('g',0,0); key_up('g',0,0);
+    simulation_step(1.0f/120);
+    assert(!lan.drag_owner);
+    key_down('e',0,0); simulation_step(1.0f/120);
+    assert(lan.revive_progress>0);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    for(int i=0;i<360;i++) simulation_step(1.0f/120);
+    key_up('e',0,0);
+    assert(lan.guest.health==50 && !lan.revive_progress);
     key_down(27,0,0);
     assert(screen==PAUSE && !locked);
     menu_click(width/2,height*310/600);

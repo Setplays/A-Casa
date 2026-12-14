@@ -23,10 +23,10 @@ int world_blocked(const World *w,float x,float z,float radius) {
     return 0;
 }
 const WeaponSpec weapons[WEAPONS]={
-    {"Pistola",0,50,36,12,.23f,1.6f},
-    {"Escopeta",500,80,16,6,.85f,2.2f},
-    {"M4A4",700,100,60,30,.095f,2.0f},
-    {"AWP",1200,300,8,1,.90f,2.8f}
+    {"Pistola",0,25,36,12,.23f,1.6f},
+    {"Escopeta",500,40,16,6,.85f,2.2f},
+    {"M4A4",700,50,60,30,.095f,2.0f},
+    {"AWP",1200,150,8,1,.90f,2.8f}
 };
 int game_equip(Game *g,int weapon) {
     if(weapon<0 || weapon>=WEAPONS || !(g->owned&(1<<weapon)) || weapon==g->weapon) return 0;

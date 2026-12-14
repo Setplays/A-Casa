@@ -233,8 +233,21 @@ static void hud(void) {
     }
     if(enemies.health<=0 && !grapple_animating(&enemies)) {
         rect(width/2-210,height/2-42,420,84,.12f,.045f,.035f);
-        glColor3f(1,.68f,.4f); text(width/2-105,height/2+8,"VOCE MORREU");
-        text(width/2-148,height/2-17,lan.role==LAN_GUEST?"Aguarde o anfitriao reiniciar | [Q] Sair":"[T] Reiniciar   |   [Q] Sair");
+        glColor3f(1,.68f,.4f); text(width/2-55,height/2+8,lan.ready?"VOCE CAIU":"VOCE MORREU");
+        if(lan.ready && lan.fallen_player==lan.role)
+            text(width/2-140,height/2-17,lan.drag_owner?"Seu parceiro esta arrastando voce":"Aguarde o resgate do seu parceiro");
+        else
+            text(width/2-148,height/2-17,lan.role==LAN_GUEST?"Aguarde o anfitriao reiniciar | [Q] Sair":"[T] Reiniciar   |   [Q] Sair");
+    } else if(enemies.health>0 && !grapple_busy(&enemies) && !game.frenzy && lan.ready) {
+        glColor3f(1,.84f,.57f);
+        if(lan.drag_owner==lan.role)
+            text(width/2-93,height/2-52,"[G] Soltar companheiro");
+        else if(lan_can_rescue(&lan,&world,&game))
+            text(width/2-165,height/2-52,"[E] Segure para reanimar | [G] Arrastar");
+    }
+    if(lan.ready && lan.revive_progress>0) {
+        rect(width/2-105,height/2-67,210,10,.13f,.13f,.12f);
+        rect(width/2-105,height/2-67,210*clampf(lan.revive_progress/LAN_REVIVE_SECONDS,0,1),10,.30f,.73f,.41f);
     }
     glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
@@ -243,16 +256,21 @@ static void draw_teammate(void) {
     if(!lan.ready) return;
     const Game *g=&lan.remote;
     if((lan.role==LAN_HOST?lan.guest.health:lan.remote_health)<=0) {
-        if(g->torn) {
-            glPushMatrix();
-            glTranslatef(g->x,.18f,g->z); glRotatef(90-g->yaw,0,1,0);
-            cube(0,0,.58f,.60f,.26f,.61f,.12f,.37f,.60f);
-            cube(0,-.01f,1.03f,.35f,.25f,.33f,.73f,.54f,.39f);
-            cube(0,0,.24f,.51f,.24f,.09f,.42f,.04f,.04f);
-            cube(-.16f,0,-.55f,.23f,.25f,.80f,.16f,.22f,.26f);
-            cube(.16f,0,-.55f,.23f,.25f,.80f,.16f,.22f,.26f);
-            glPopMatrix();
+        glPushMatrix();
+        glTranslatef(g->x,.18f,g->z); glRotatef(90-g->yaw,0,1,0);
+        cube(0,0,.55f,.60f,.26f,.66f,.12f,.37f,.60f);
+        cube(0,-.01f,1.03f,.35f,.25f,.33f,.73f,.54f,.39f);
+        if(g->torn)
+            cube(0,0,.21f,.51f,.24f,.09f,.42f,.04f,.04f);
+        else
+            cube(0,0,.07f,.49f,.25f,.33f,.15f,.23f,.29f);
+        for(int side=-1;side<=1;side+=2) {
+            cube(side*.36f,0,.43f,.15f,.18f,.61f,.14f,.34f,.53f);
+            cube(side*.36f,0,.075f,.14f,.15f,.15f,.76f,.58f,.42f);
+            cube(side*.16f,0,-.55f,.23f,.25f,.80f,.16f,.22f,.26f);
+            cube(side*.16f,0,-1.00f,.24f,.22f,.23f,.12f,.15f,.15f);
         }
+        glPopMatrix();
         return;
     }
     if(hypotf(game.x-g->x,game.z-g->z)<.45f) return;
@@ -312,6 +330,7 @@ static void simulation_step(float step) {
         local_input.forward=locked?(float)(keys['w']-keys['s']):0;
         local_input.side=locked?(float)(keys['d']-keys['a']):0;
         if(locked && fire_held) local_input.actions|=LAN_AUTO_FIRE;
+        if(locked && keys['e']) local_input.actions|=LAN_REVIVE;
         lan_host_step(&lan,&game,&world,&enemies,&local_input,step);
         local_input=(LanInput){0};
     } else {
@@ -342,8 +361,9 @@ static void timer(int value) {
     (void)value; int now=glutGet(GLUT_ELAPSED_TIME);
     float dt=clampf((now-last_ms)/1000.0f,0,.1f); last_ms=now;
     if(lan.role==LAN_GUEST) {
-        lan.outgoing.actions &= ~LAN_AUTO_FIRE;
+        lan.outgoing.actions &= ~(LAN_AUTO_FIRE|LAN_REVIVE);
         if(locked && fire_held) lan.outgoing.actions |= LAN_AUTO_FIRE;
+        if(locked && keys['e']) lan.outgoing.actions |= LAN_REVIVE;
         lan.outgoing.yaw=lan.aim_yaw; lan.outgoing.pitch=lan.aim_pitch;
         lan.outgoing.forward=locked?(float)(keys['w']-keys['s']):0;
         lan.outgoing.side=locked?(float)(keys['d']-keys['a']):0;
@@ -402,6 +422,7 @@ static void key_down(unsigned char key,int x,int y) {
         if(key=='e' && i->interact<QTE_TAPS) i->interact++;
         if(key>='1' && key<='4') i->equip=(unsigned)(key-'0');
         if(key=='r') i->actions|=LAN_RELOAD;
+        if(key=='g' && lan.role) i->actions|=LAN_DRAG;
         if(key==' ') i->actions|=LAN_JUMP;
         if(lan.role!=LAN_GUEST && !grapple_busy(&enemies) && !game.frenzy) {
             if(key=='c') game.chimney=0;
@@ -502,7 +523,7 @@ static void go_home(void) {
     lan_close(&lan); reset_match(); screen=HOME; menu_status[0]='\0'; capture(0);
 }
 static void resume_game(void) {
-    screen=PLAY; capture(enemies.health>0 || grapple_animating(&enemies));
+    screen=PLAY; capture(lan.role || enemies.health>0 || grapple_animating(&enemies));
 }
 static int menu_port(void) {
     char *end;

@@ -8,14 +8,73 @@ static Game a, b;
 static World wa, wb;
 static Enemies ea, eb;
 static LanInput keys={.yaw=-90};
+static int guest_holds_revive;
 
 static void tick(int n) {
     for(int j=0;j<n;j++) {
         const float dt=1.0f/120;
+        if(guest_holds_revive) guest.outgoing.actions|=LAN_REVIVE;
         lan_poll(&guest,&b,&wb,&eb,dt);
         lan_poll(&host,&a,&wa,&ea,dt);
         lan_host_step(&host,&a,&wa,&ea,&keys,dt);
     }
+}
+
+static void test_rescue(void) {
+    ea.wave.enabled=0;
+    ea.spawning=0;
+    for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
+    a.x=6; a.z=8; host.remote.x=6; host.remote.z=9.3f;
+    host.guest.health=0; host.guest.grab.state=GRAB_DEAD;
+    host.remote.torn=1;
+
+    /* Uma parede curta entre os jogadores bloqueia as duas acoes. */
+    int wall=wa.box_count++;
+    wa.boxes[wall]=(Box){.x=6,.z=8.65f,.sx=1,.sz=.16f,.solid=1};
+    keys.actions=LAN_DRAG|LAN_REVIVE; tick(1);
+    keys.actions=LAN_REVIVE; tick(370);
+    assert(!host.drag_owner && !host.revive_progress && eb.health==0);
+    wa.box_count--;
+
+    keys.actions=LAN_DRAG; tick(1);
+    keys.actions=0; keys.forward=1; tick(55);
+    keys.forward=0; tick(20);
+    assert(host.drag_owner==LAN_HOST && guest.drag_owner==LAN_HOST);
+    assert(b.z<8.3f && fabsf(b.z-host.remote.z)<.03f);
+    assert(fabsf(a.z-(8-2.5f*55/120))<.03f);
+
+    /* O corpo permanece do outro lado quando o caminho deixa de estar livre. */
+    float body_z=host.remote.z;
+    wa.box_count++;
+    wa.boxes[wall].z=(a.z+body_z)*.5f;
+    tick(10);
+    assert(!host.drag_owner && host.remote.z==body_z);
+    wa.box_count--;
+
+    keys.actions=LAN_REVIVE; tick(160);
+    assert(host.revive_progress>1 && guest.revive_progress>1 && eb.health==0);
+    keys.actions=0; tick(15);
+    assert(!guest.drag_owner && !guest.revive_progress && eb.health==0);
+    keys.actions=LAN_REVIVE; tick(350);
+    assert(host.guest.health==0);
+    tick(30); keys.actions=0;
+    assert(host.guest.health==50 && eb.health==50 && eb.grab.state==GRAB_NONE);
+    assert(!b.torn && b.weapon==RIFLE && b.wallet==1000);
+
+    /* O convidado pode arrastar e reanimar o anfitriao pelo protocolo. */
+    ea.health=0; ea.grab.state=GRAB_DEAD; a.wallet=42;
+    guest.outgoing.actions=LAN_DRAG; tick(15);
+    assert(guest.drag_owner==LAN_GUEST);
+    guest.outgoing.actions=LAN_DRAG; tick(15);
+    assert(!guest.drag_owner);
+    guest_holds_revive=1; tick(380); guest_holds_revive=0;
+    assert(ea.health==50 && ea.grab.state==GRAB_NONE && guest.remote_health==50);
+    assert(a.wallet==42);
+
+    ea.health=host.guest.health=0;
+    keys.actions=LAN_REVIVE; guest_holds_revive=1; tick(380);
+    keys.actions=0; guest_holds_revive=0;
+    assert(!ea.health && !eb.health && !guest.fallen_player);
 }
 
 int main(void) {
@@ -78,6 +137,7 @@ int main(void) {
     assert(ea.wave.number==2 && eb.wave.number==2 && !eb.wave.rest);
     guest.outgoing.buy=SHOTGUN+1; host.remote.wallet=1000; tick(15);
     assert(b.wallet==1000 && b.weapon==RIFLE);
+    test_rescue();
     lan_close(&guest); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja e votacao.");
+    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, arraste e reanimacao nos dois sentidos.");
 }

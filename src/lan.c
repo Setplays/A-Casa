@@ -57,6 +57,8 @@ static void number(Wire *w,float *value) {
     }
 }
 
+enum { INPUT_SIGNATURE=0x41430301u, SNAPSHOT_SIGNATURE=0x41430302u };
+
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
 static void wire_input(Wire *w,LanInput *i) {
@@ -78,6 +80,7 @@ static void wire_snapshot(Wire *w,Lan *l,Game *g,World *world,Enemies *e) {
     wire_game(w,&l->remote); wire_game(w,g);
     int host_health=w->read?0:e->health;
     I(host_health);
+    I(l->fallen_player); I(l->drag_owner); F(l->revive_progress);
     if(w->read) l->remote_health=host_health;
     LanPlayer *p=&l->guest;
     I(p->health); I(p->last_headshot); F(p->feedback); F(p->hurt);
@@ -175,12 +178,19 @@ static int nonblocking(Sock s) {
 #endif
 }
 
+static void clear_rescue(Lan *l) {
+    l->fallen_player=LAN_OFF;
+    l->drag_owner=LAN_OFF;
+    l->revive_progress=0;
+}
+
 static void drop(Lan *l,const char *status) {
     if((Sock)l->socket!=BAD) sock_close((Sock)l->socket);
     l->socket=(uintptr_t)BAD;
     l->connected=l->ready=l->connecting=0;
     l->used=l->sent=l->length=0;
-    l->incoming=(LanInput){0}; l->auto_fire=0;
+    l->incoming=(LanInput){0}; l->auto_fire=l->revive_held=0;
+    clear_rescue(l);
     l->outgoing=(LanInput){0};
     strcpy(l->status,status);
 }
@@ -258,20 +268,21 @@ static int receive_frame(Lan *l,Game *g,World *world,Enemies *e) {
     if(l->used<size) return 1;
     w.end=size;
     uint32_t signature=word(&w,0);
-    if(l->role==LAN_HOST && signature==0x41430201u) {
+    if(l->role==LAN_HOST && signature==INPUT_SIGNATURE) {
         LanInput i={0}; wire_input(&w,&i);
         if(w.valid && w.pos==size) {
             l->incoming.yaw=fmodf(i.yaw,360); l->incoming.pitch=fmaxf(-85,fminf(85,i.pitch));
             l->incoming.forward=fmaxf(-1,fminf(1,i.forward)); l->incoming.side=fmaxf(-1,fminf(1,i.side));
-            l->incoming.actions|=i.actions&(LAN_JUMP|LAN_FIRE|LAN_RELOAD|LAN_VOTE);
+            l->incoming.actions|=i.actions&(LAN_JUMP|LAN_FIRE|LAN_RELOAD|LAN_VOTE|LAN_DRAG);
             l->auto_fire=(i.actions&LAN_AUTO_FIRE)!=0;
+            l->revive_held=(i.actions&LAN_REVIVE)!=0;
             if(i.buy && i.buy<=2*WEAPONS) l->incoming.buy=i.buy;
             if(i.equip && i.equip<=WEAPONS) l->incoming.equip=i.equip;
             if(i.interact>QTE_TAPS) i.interact=QTE_TAPS;
             l->incoming.interact+=i.interact;
             if(l->incoming.interact>QTE_TAPS) l->incoming.interact=QTE_TAPS;
         }
-    } else if(l->role==LAN_GUEST && signature==0x41430202u) {
+    } else if(l->role==LAN_GUEST && signature==SNAPSHOT_SIGNATURE) {
         int was_held=grapple_busy(e)||g->frenzy;
         wire_snapshot(&w,l,g,world,e);
         if(w.valid && w.pos==size) {
@@ -297,7 +308,7 @@ static int receive_frame(Lan *l,Game *g,World *world,Enemies *e) {
 
 static void enqueue(Lan *l,Game *g,World *world,Enemies *e) {
     Wire wire={l->tx,4,sizeof l->tx,0,1};
-    word(&wire,l->role==LAN_HOST?0x41430202u:0x41430201u);
+    word(&wire,l->role==LAN_HOST?SNAPSHOT_SIGNATURE:INPUT_SIGNATURE);
     if(l->role==LAN_HOST) wire_snapshot(&wire,l,g,world,e);
     else {
         wire_input(&wire,&l->outgoing);
@@ -389,6 +400,92 @@ static void player_step(Enemies *e,World *w,Game *g,Game *other,const LanInput *
     grapple_update(e,w,g,dt);
 }
 
+static int body_reachable(const World *w,const Game *player,const Game *body,float range) {
+    float dx=body->x-player->x, dz=body->z-player->z;
+    float distance=hypotf(dx,dz);
+    if(distance>range || player->y>EYE_HEIGHT+.12f) return 0;
+    int steps=(int)(distance/.10f)+1;
+    for(int i=0;i<=steps;i++) {
+        float t=(float)i/steps;
+        if(world_blocked(w,player->x+dx*t,player->z+dz*t,.06f)) return 0;
+    }
+    return 1;
+}
+
+int lan_can_rescue(const Lan *l,const World *w,const Game *player) {
+    return l->ready && l->fallen_player!=LAN_OFF && l->fallen_player!=l->role &&
+           body_reachable(w,player,&l->remote,1.65f);
+}
+
+static int downed(LanPlayer player) {
+    return player.health<=0 &&
+           (player.grab.state==GRAB_NONE || player.grab.state==GRAB_DEAD);
+}
+
+static void revive_player(Game *body,LanPlayer *player) {
+    *player=(LanPlayer){.health=50,.grab={.owner=-1,.cooldown=3}};
+    body->y=EYE_HEIGHT; body->vy=0; body->grounded=1;
+    body->torn=body->frenzy=body->taps=0;
+    if(body->infected) body->infection_clock=fmaxf(5,body->infection_clock);
+}
+
+static void drag_body(Game *body,const Game *player,const World *w,float dt) {
+    float dx=player->x-body->x, dz=player->z-body->z;
+    float distance=hypotf(dx,dz);
+    if(distance<=.8f) return;
+    float fraction=fminf(3.4f*dt,distance-.8f)/distance;
+    float x=body->x+dx*fraction, z=body->z+dz*fraction;
+    if(!world_blocked(w,x,body->z,PLAYER_RADIUS)) body->x=x;
+    if(!world_blocked(w,body->x,z,PLAYER_RADIUS)) body->z=z;
+}
+
+static void rescue_step(Lan *l,Game *host,const World *w,Enemies *e,
+                        LanInput *local,LanInput *remote,float dt) {
+    if(!l->ready) { clear_rescue(l); return; }
+
+    LanPlayer host_player=player_state(e);
+    int host_down=downed(host_player) && l->guest.health>0;
+    int guest_down=downed(l->guest) && host_player.health>0;
+    if(!host_down && !guest_down) { clear_rescue(l); return; }
+    int fallen=host_down?LAN_HOST:LAN_GUEST;
+    if(fallen!=l->fallen_player) clear_rescue(l);
+    l->fallen_player=fallen;
+
+    int rescuer=host_down?LAN_GUEST:LAN_HOST;
+    Game *body=host_down?host:&l->remote;
+    const Game *player=host_down?&l->remote:host;
+    const Grapple *grab=host_down?&l->guest.grab:&e->grab;
+    LanInput *i=host_down?remote:local;
+    if(grab->state!=GRAB_NONE || player->frenzy) {
+        l->drag_owner=LAN_OFF; l->revive_progress=0;
+        return;
+    }
+
+    int in_reach=body_reachable(w,player,body,1.65f);
+    if(l->drag_owner && !body_reachable(w,player,body,2.7f)) l->drag_owner=LAN_OFF;
+    if(i->actions&LAN_DRAG)
+        l->drag_owner=(!l->drag_owner && in_reach)?rescuer:LAN_OFF;
+
+    if(in_reach && !l->drag_owner) i->interact=0;
+    if(in_reach && !l->drag_owner && (i->actions&LAN_REVIVE)) {
+        l->revive_progress+=dt;
+        if(l->revive_progress>=LAN_REVIVE_SECONDS) {
+            revive_player(body,host_down?&host_player:&l->guest);
+            if(host_down) use_player(e,host_player);
+            clear_rescue(l);
+        }
+        return;
+    }
+
+    l->revive_progress=0;
+    if(l->drag_owner) {
+        float speed_scale=.5f/fmaxf(1,hypotf(i->forward,i->side));
+        i->forward*=speed_scale; i->side*=speed_scale;
+        i->actions&=~LAN_JUMP;
+        drag_body(body,player,w,dt);
+    }
+}
+
 /* A IA original usa um campo de navegacao. Escolhe um alvo por vez pelo
    inimigo mais proximo e protege a cena quando um jogador esta agarrado. */
 static int guest_target(const Lan *l,const Enemies *e,const Game *host) {
@@ -413,15 +510,21 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
         game_init(&l->remote); l->remote.x=1.4f;
         l->guest=(LanPlayer){0}; l->guest.health=100; l->guest.grab.owner=-1;
         l->incoming.actions=l->incoming.interact=l->incoming.buy=l->incoming.equip=0;
+        l->revive_held=0;
+        clear_rescue(l);
         if(waves) wave_start(e);
         return;
     }
 
     unsigned votes=(input->actions&LAN_VOTE?1u:0u)|(l->ready&&(l->incoming.actions&LAN_VOTE)?2u:0u);
     wave_tick(e,host,l->ready?&l->remote:NULL,votes,dt);
+    LanInput local_input=*input, guest_input=l->incoming;
+    if(l->auto_fire) guest_input.actions|=LAN_AUTO_FIRE;
+    if(l->revive_held) guest_input.actions|=LAN_REVIVE;
+    rescue_step(l,host,world,e,&local_input,&guest_input,dt);
     float original[MAX_HOUSES],candidate[MAX_HOUSES];
     for(int j=0;j<world->house_count;j++) original[j]=world->houses[j].door;
-    player_step(e,world,host,l->ready&&l->guest.health>0?&l->remote:NULL,input,dt);
+    player_step(e,world,host,l->ready&&l->guest.health>0?&l->remote:NULL,&local_input,dt);
     for(int j=0;j<world->house_count;j++) {
         candidate[j]=world->houses[j].door;
         if(l->ready) world->houses[j].door=original[j];
@@ -430,17 +533,17 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
         LanPlayer local=player_state(e);
         for(int j=0;j<MAX_HOUSES;j++) l->remote.ammo_taken[j]=host->ammo_taken[j];
         use_player(e,l->guest);
-        if(l->auto_fire) l->incoming.actions|=LAN_AUTO_FIRE;
-        player_step(e,world,&l->remote,local.health>0?host:NULL,&l->incoming,dt);
+        player_step(e,world,&l->remote,local.health>0?host:NULL,&guest_input,dt);
         l->incoming.actions=l->incoming.interact=l->incoming.buy=l->incoming.equip=0;
         l->guest=player_state(e);
         use_player(e,local);
         for(int j=0;j<MAX_HOUSES;j++) host->ammo_taken[j]=l->remote.ammo_taken[j];
         for(int j=0;j<world->house_count;j++) {
-            if(local.health>0) world->houses[j].door=candidate[j];
-            if(l->guest.health>0 && door_blocked(&world->houses[j],world->houses[j].door,
-                    l->remote.x,l->remote.z,PLAYER_RADIUS+.02f))
-                world->houses[j].door=original[j];
+            House *h=&world->houses[j];
+            if(local.health>0) h->door=candidate[j];
+            if(door_blocked(h,h->door,l->remote.x,l->remote.z,PLAYER_RADIUS+.02f) ||
+               door_blocked(h,h->door,host->x,host->z,PLAYER_RADIUS+.02f))
+                h->door=original[j];
         }
     }
     for(int j=0;j<world->house_count;j++) for(int k=0;k<MAX_ZOMBIES;k++) {

@@ -7,8 +7,10 @@
 
 #define LAN_PORT 27840
 #define LAN_FRAME 16384
+#define LAN_REVIVE_SECONDS 3.0f
 enum { LAN_OFF, LAN_HOST, LAN_GUEST };
-enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_FIRE=32 };
+enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_FIRE=32,
+       LAN_REVIVE=64, LAN_DRAG=128 };
 
 typedef struct {
     float yaw, pitch, forward, side;
@@ -30,7 +32,9 @@ typedef struct {
     Game remote;
     LanPlayer guest;
     LanInput incoming, outgoing;
-    int auto_fire;
+    int auto_fire, revive_held;
+    int fallen_player, drag_owner;
+    float revive_progress;
     float aim_yaw, aim_pitch;
     char status[96];
 } Lan;
@@ -40,6 +44,7 @@ void lan_close(Lan *lan);
 int lan_valid_ipv4(const char *text);
 size_t lan_local_ipv4(char (*addresses)[16],size_t capacity);
 void lan_poll(Lan *lan, Game *game, World *world, Enemies *enemies, float dt);
+int lan_can_rescue(const Lan *lan, const World *world, const Game *player);
 void lan_host_step(Lan *lan, Game *host, World *world, Enemies *enemies,
                    const LanInput *input, float dt);
 #endif
