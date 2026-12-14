@@ -41,7 +41,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_
 
 ## Cooperativo em rede local
 
-Use a mesma versão nos dois computadores. Como alternativa ao menu, abra um terminal na pasta do executável. No computador anfitrião, execute:
+O multiplayer LAN aceita quatro jogadores ao todo. Um hospeda e até três entram usando o IPv4 e a porta do anfitrião. Todos precisam usar a mesma versão. Como alternativa ao menu, abra um terminal na pasta do executável. No computador anfitrião, execute:
 
 ```sh
 ./a_casa.exe --host
@@ -53,7 +53,7 @@ No anfitrião, use `ipconfig` para localizar o endereço IPv4 do adaptador Wi-Fi
 ./a_casa.exe --join 192.168.1.23
 ```
 
-No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abra duas janelas e conecte o convidado a `127.0.0.1`.
+No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abra até quatro janelas e conecte os convidados a `127.0.0.1`.
 
 No Dev-C++, adicione `src/lan.c` ao projeto junto com os demais fontes e configure os parâmetros do linker em uma única linha:
 
@@ -70,13 +70,13 @@ Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável fo
 
 Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na porta **27840**. Se o Firewall do Windows solicitar acesso no anfitrião, permita na rede privada. Use apenas uma LAN confiável. O modo usa conexão direta, sem senha, matchmaking ou serviço pela internet.
 
-O jogo exibe o status da conexão no HUD e mostra o outro jogador com roupa azul. Os dois compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas o parceiro pode agir. O anfitrião pode reiniciar a partida para os dois com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
+O HUD mostra a ocupação da sala e o seu número de jogador. Os companheiros têm cores diferentes. Todos compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas os parceiros podem agir. O anfitrião pode reiniciar a partida para todos com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
 
-Se um jogador cair, o parceiro pode chegar perto e segurar **E** por **3 segundos** para levantá-lo com **50 de vida**. Soltar a tecla ou sair do alcance interrompe o progresso. Pressione **G** para arrastar o corpo e **G** de novo para soltá-lo antes de reanimar. Quem arrasta anda mais devagar, pode abrir portas com **E** e continua sujeito aos ataques da horda. Se os dois caírem, o anfitrião pode reiniciar com **T**.
+Se um jogador cair, um companheiro pode chegar perto e segurar **E** por **3 segundos** para levantá-lo com **50 de vida**. Soltar a tecla ou sair do alcance interrompe o progresso. Pressione **G** para arrastar o corpo e **G** de novo para soltá-lo antes de reanimar. Quem arrasta anda mais devagar, pode abrir portas com **E** e continua sujeito aos ataques da horda. Você interage com o companheiro caído mais próximo disponível. Se todos caírem, o anfitrião pode reiniciar com **T**.
 
 ## Ondas e loja
 
-Uma partida nova começa com seis zumbis. O total aumenta a cada onda. A chance de um zumbi nascer especial começa na segunda onda, sobe oito pontos percentuais por onda e chega a 80%. A preparação de 60 segundos começa quando o último inimigo da onda cai. Durante o intervalo, **B** abre a loja, **V** vota para avançar e as caixas de munição das casas são reabastecidas. No solo, um voto basta. Em dupla, os dois jogadores conectados precisam votar. O relógio da loja continua correndo. A compra é confirmada pelo anfitrião.
+Uma partida nova começa com seis zumbis. O total aumenta a cada onda. A partir da segunda, são adicionados três zumbis por jogador além do anfitrião. A chance de um zumbi nascer especial começa na segunda onda, sobe oito pontos percentuais por onda e chega a 80%. A preparação de 60 segundos começa quando o último inimigo da onda cai. Durante o intervalo, **B** abre a loja, **V** vota para avançar e as caixas de munição das casas são reabastecidas. No solo, um voto basta. No multiplayer, todos os jogadores conectados precisam votar. O relógio da loja continua correndo. A compra é confirmada pelo anfitrião.
 
 Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores infectados e aplicadas imediatamente. Enquanto alguém estiver infectado, a morte de qualquer zumbi especial tem 10% de chance de soltar uma vacina. O primeiro surto começa após cerca de 22 segundos, e os seguintes após 27 segundos. Pressione **E** 9 vezes no primeiro surto e mais três vezes a cada surto posterior. Durante o surto, o personagem tenta alcançar e infectar o parceiro.
 
@@ -95,7 +95,7 @@ Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores 
 | M4A4 | $700 | $50 por 60 | Automática. Cada impacto vale dois. |
 | AWP | $1.200 | $150 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
 
-Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão nos dois PCs. O protocolo desta atualização é diferente do protocolo da versão LAN anterior.
+Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão em todos os PCs. O protocolo de quatro jogadores mudou em relação à edição anterior.
 
 ## Agarrão e quick time event
 

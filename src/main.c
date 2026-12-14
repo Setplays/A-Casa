@@ -179,7 +179,8 @@ static void hud(void) {
     snprintf(line,sizeof line,"VIDA %03d   ZUMBIS %02d   ABATES %03d",enemies.health,enemies_alive(&enemies),enemies.kills);
     text(18,51,line);
     if(enemies.wave.enabled) {
-        int vote_count=(enemies.wave.votes&1)+((enemies.wave.votes>>1)&1);
+        int vote_count=0;
+        for(int i=0;i<LAN_PLAYERS;i++) vote_count+=(enemies.wave.votes>>i)&1;
         if(enemies.wave.rest>0) snprintf(line,sizeof line,
             "PREPARACAO %02ds | [B] LOJA | [V] PULAR %d/%d | $%d",
             (int)ceilf(enemies.wave.rest),vote_count,enemies.wave.players,game.wallet);
@@ -231,34 +232,52 @@ static void hud(void) {
         glColor3f(.95f,.85f,.55f); text(width/2-145,height/2+10,lan.role?"LAN ATIVA - ESC PARA VOLTAR":"PAUSADO - ESC OU CLIQUE PARA VOLTAR");
         if(lan.role!=LAN_GUEST) text(width/2-145,height/2-17,"Clique em SPAWN para ligar/desligar");
     }
+    const LanMember *body=&lan.members[lan.slot];
+    float revive_progress=0;
     if(enemies.health<=0 && !grapple_animating(&enemies)) {
         rect(width/2-210,height/2-42,420,84,.12f,.045f,.035f);
         glColor3f(1,.68f,.4f); text(width/2-55,height/2+8,lan.ready?"VOCE CAIU":"VOCE MORREU");
-        if(lan.ready && lan.fallen_player==lan.role)
-            text(width/2-140,height/2-17,lan.drag_owner?"Seu parceiro esta arrastando voce":"Aguarde o resgate do seu parceiro");
-        else
+        int living=0;
+        for(int i=0;i<LAN_PLAYERS;i++)
+            living|=lan.members[i].active && lan.members[i].player.health>0;
+        if(lan.ready && living) {
+            text(width/2-145,height/2-17,body->drag_owner?"Um parceiro esta arrastando voce":"Aguarde o resgate dos seus parceiros");
+            revive_progress=body->revive_progress;
+        } else
             text(width/2-148,height/2-17,lan.role==LAN_GUEST?"Aguarde o anfitriao reiniciar | [Q] Sair":"[T] Reiniciar   |   [Q] Sair");
     } else if(enemies.health>0 && !grapple_busy(&enemies) && !game.frenzy && lan.ready) {
+        int dragged=lan_dragged_body(&lan,lan.slot);
+        int target=lan_rescue_target(&lan,&world,&game);
         glColor3f(1,.84f,.57f);
-        if(lan.drag_owner==lan.role)
-            text(width/2-93,height/2-52,"[G] Soltar companheiro");
-        else if(lan_can_rescue(&lan,&world,&game))
-            text(width/2-165,height/2-52,"[E] Segure para reanimar | [G] Arrastar");
+        if(dragged>=0) {
+            snprintf(line,sizeof line,"[G] Soltar J%d",dragged+1);
+            text(width/2-55,height/2-52,line);
+        } else if(target>=0) {
+            snprintf(line,sizeof line,"J%d | [E] Segure para reanimar | [G] Arrastar",target+1);
+            text(width/2-179,height/2-52,line);
+        }
+        for(int i=0;i<LAN_PLAYERS;i++)
+            if(lan.members[i].active && lan.members[i].reviver==lan.slot+1)
+                revive_progress=lan.members[i].revive_progress;
     }
-    if(lan.ready && lan.revive_progress>0) {
+    if(revive_progress>0) {
         rect(width/2-105,height/2-67,210,10,.13f,.13f,.12f);
-        rect(width/2-105,height/2-67,210*clampf(lan.revive_progress/LAN_REVIVE_SECONDS,0,1),10,.30f,.73f,.41f);
+        rect(width/2-105,height/2-67,210*clampf(revive_progress/LAN_REVIVE_SECONDS,0,1),10,.30f,.73f,.41f);
     }
     glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
 }
-static void draw_teammate(void) {
-    if(!lan.ready) return;
-    const Game *g=&lan.remote;
-    if((lan.role==LAN_HOST?lan.guest.health:lan.remote_health)<=0) {
+static void draw_teammate(int slot) {
+    static const float colors[LAN_PLAYERS][3]={
+        {.10f,.43f,.72f}, {.71f,.34f,.16f}, {.26f,.60f,.26f}, {.54f,.32f,.65f}
+    };
+    const LanMember *member=&lan.members[slot];
+    const Game *g=&member->game;
+    const float *color=colors[slot];
+    if(member->player.health<=0) {
         glPushMatrix();
         glTranslatef(g->x,.18f,g->z); glRotatef(90-g->yaw,0,1,0);
-        cube(0,0,.55f,.60f,.26f,.66f,.12f,.37f,.60f);
+        cube(0,0,.55f,.60f,.26f,.66f,color[0],color[1],color[2]);
         cube(0,-.01f,1.03f,.35f,.25f,.33f,.73f,.54f,.39f);
         if(g->torn)
             cube(0,0,.21f,.51f,.24f,.09f,.42f,.04f,.04f);
@@ -277,7 +296,7 @@ static void draw_teammate(void) {
     glPushMatrix();
     glTranslatef(g->x,g->y-EYE_HEIGHT,g->z);
     glRotatef(90-g->yaw,0,1,0);
-    cube(0,1.25f,0,.62f,.65f,.35f,.10f,.43f,.72f);
+    cube(0,1.25f,0,.62f,.65f,.35f,color[0],color[1],color[2]);
     cube(0,1.29f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
     cube(0,1.09f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
     for(int j=-1;j<=1;j++) cube(j*.16f,1.06f,.24f,.12f,.16f,.05f,.26f,.31f,.32f);
@@ -305,7 +324,10 @@ static void display(void) {
     float ux=-cosf(a)*sinf(p)*cosf(r)-sinf(a)*sinf(r);
     float uy=cosf(p)*cosf(r),uz=-sinf(a)*sinf(p)*cosf(r)+cosf(a)*sinf(r);
     gluLookAt(view.x,view.y,view.z,view.x+fx,view.y+fy,view.z+fz,ux,uy,uz);
-    draw_world(); draw_teammate(); draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
+    draw_world();
+    if(lan.ready) for(int i=0;i<LAN_PLAYERS;i++)
+        if(i!=lan.slot && lan.members[i].active) draw_teammate(i);
+    draw_player_blood(&enemies,&game); draw_enemies(&enemies); draw_smoke();
     if(screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP) {
         draw_grapple_hands(&enemies,(float)width/height); hud();
     }
@@ -706,7 +728,7 @@ static void menu_draw(void) {
         menu_center(406,lan.status,GLUT_BITMAP_HELVETICA_12);
         menu_center(380,line,GLUT_BITMAP_HELVETICA_18);
         if(lan.role==LAN_HOST) {
-            menu_center(353,host_address_count?"Compartilhe o IPv4 da mesma rede do convidado:":"IPv4 indisponivel. Consulte ipconfig no anfitriao.",GLUT_BITMAP_HELVETICA_12);
+            menu_center(353,host_address_count?"Compartilhe o IPv4 e a porta com ate tres convidados:":"IPv4 indisponivel. Consulte ipconfig no anfitriao.",GLUT_BITMAP_HELVETICA_12);
             for(size_t i=0;i<host_address_count;i++)
                 menu_text(325+(i%2)*155,325-(i/2)*23,host_addresses[i],GLUT_BITMAP_HELVETICA_18);
             menu_center(199,"Na outra maquina: Multiplayer > IPv4, porta e Conectar.",GLUT_BITMAP_HELVETICA_12);

@@ -43,25 +43,31 @@ void wave_start(Enemies *e) {
     e->wave=(Wave){.enabled=1,.number=1,.pending=6,.players=1};
     e->spawn_left=.5f; e->spawning=1;
 }
-void wave_tick(Enemies *e,Game *first,Game *second,unsigned votes,float dt) {
+void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float dt) {
     Wave *w=&e->wave;
-    e->has_infected=first->infected || (second && second->infected);
-    if(!w->enabled) return;
-    w->players=second?2:1;
-    unsigned mask=second?3u:1u;
+    int count=0;
+    unsigned mask=0;
+    e->has_infected=0;
+    for(int i=0;i<slots;i++) if(players[i]) {
+        mask|=1u<<i;
+        count++;
+        e->has_infected|=players[i]->infected;
+    }
+    if(!w->enabled || !count) return;
+    w->players=count;
     if(w->rest>0) {
         w->votes=(int)(((unsigned)w->votes|votes)&mask);
         w->rest=fmaxf(0,w->rest-dt);
         if((unsigned)w->votes==mask) w->rest=0;
         if(w->rest==0) {
             if(w->number<1000000) w->number++;
-            w->pending=6+3*(w->number-1)+(second?3:0);
+            w->pending=6+3*(w->number-1)+3*(count-1);
             w->votes=0; e->spawn_left=.5f; e->spawning=1;
         }
     } else if(w->pending==0 && enemies_alive(e)==0) {
         e->spawning=0; w->rest=WAVE_BREAK; w->votes=0;
-        memset(first->ammo_taken,0,sizeof first->ammo_taken);
-        if(second) memset(second->ammo_taken,0,sizeof second->ammo_taken);
+        for(int i=0;i<slots;i++) if(players[i])
+            memset(players[i]->ammo_taken,0,sizeof players[i]->ammo_taken);
     }
 }
 void loot_collect(Enemies *e,Game *g) {

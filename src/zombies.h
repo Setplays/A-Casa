@@ -53,7 +53,7 @@ typedef struct {
     float nav_doors[MAX_HOUSES];
 } Enemies;
 void wave_start(Enemies *e);
-void wave_tick(Enemies *e,Game *first,Game *second,unsigned votes,float dt);
+void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float dt);
 int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt);
 void loot_collect(Enemies *e,Game *g);
 float zombie_size(const Zombie *z);

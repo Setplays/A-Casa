@@ -62,9 +62,9 @@ int main(void) {
     z=target(VIRAL); wave_start(&e);
     zombie_damage(&e,0,HIT_HEAD); zombie_damage(&e,0,HIT_HEAD); zombie_damage(&e,0,HIT_HEAD);
     assert(e.loot[0].cash==3);
-    e.wave.pending=0; wave_tick(&e,&a,&b,0,.01f); assert(e.wave.rest==60);
-    wave_tick(&e,&a,&b,1,.01f); assert(e.wave.votes==1 && e.wave.number==1);
-    wave_tick(&e,&a,&b,2,.01f); assert(e.wave.rest==0 && e.wave.number==2 && e.wave.pending==12);
+    e.wave.pending=0; wave_tick(&e,(Game *[]){&a,&b},2,0,.01f); assert(e.wave.rest==60);
+    wave_tick(&e,(Game *[]){&a,&b},2,1,.01f); assert(e.wave.votes==1 && e.wave.number==1);
+    wave_tick(&e,(Game *[]){&a,&b},2,2,.01f); assert(e.wave.rest==0 && e.wave.number==2 && e.wave.pending==12);
     assert(weapons[PISTOL].ammo_price==25 && weapons[SHOTGUN].ammo_price==40);
     assert(weapons[RIFLE].ammo_price==50 && weapons[SNIPER].ammo_price==150);
     a.wallet=1800; assert(game_buy(&a,SNIPER) && a.wallet==600 && a.weapon==SNIPER);

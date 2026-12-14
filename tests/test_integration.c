@@ -90,20 +90,27 @@ int main(int argc,char **argv) {
     /* As teclas e o HUD usam o mesmo estado de resgate da partida LAN. */
     lan.ready=1;
     game.x=6; game.z=8;
-    game_init(&lan.remote); lan.remote.x=6; lan.remote.z=9.3f;
-    lan.guest.health=0; lan.guest.grab.state=GRAB_DEAD;
+    lan.members[1].active=1;
+    game_init(&lan.members[1].game); lan.members[1].game.x=6; lan.members[1].game.z=9.3f;
+    lan.members[2].active=lan.members[3].active=1;
+    for(int i=2;i<LAN_PLAYERS;i++) {
+        game_init(&lan.members[i].game);
+        lan.members[i].game.x=-4.f*i;
+        lan.members[i].player.health=100;
+    }
+    lan.members[1].player.health=0; lan.members[1].player.grab.state=GRAB_DEAD;
     key_down('g',0,0); simulation_step(1.0f/120);
-    assert(lan.drag_owner==LAN_HOST);
+    assert(lan.members[1].drag_owner==1);
     display(); assert(glGetError()==GL_NO_ERROR);
     key_up('g',0,0); key_down('g',0,0); key_up('g',0,0);
     simulation_step(1.0f/120);
-    assert(!lan.drag_owner);
+    assert(!lan.members[1].drag_owner);
     key_down('e',0,0); simulation_step(1.0f/120);
-    assert(lan.revive_progress>0);
+    assert(lan.members[1].revive_progress>0);
     display(); assert(glGetError()==GL_NO_ERROR);
     for(int i=0;i<360;i++) simulation_step(1.0f/120);
     key_up('e',0,0);
-    assert(lan.guest.health==50 && !lan.revive_progress);
+    assert(lan.members[1].player.health==50 && !lan.members[1].revive_progress);
     key_down(27,0,0);
     assert(screen==PAUSE && !locked);
     menu_click(width/2,height*310/600);

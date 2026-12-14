@@ -2,8 +2,13 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
-static Lan host, guest;
+static Lan host, guest, extra[LAN_PLAYERS-1];
+static Game extra_game[LAN_PLAYERS-1];
+static World extra_world[LAN_PLAYERS-1];
+static Enemies extra_enemies[LAN_PLAYERS-1];
+static int extra_holds_revive[LAN_PLAYERS-1];
 static Game a, b;
 static World wa, wb;
 static Enemies ea, eb;
@@ -15,6 +20,10 @@ static void tick(int n) {
         const float dt=1.0f/120;
         if(guest_holds_revive) guest.outgoing.actions|=LAN_REVIVE;
         lan_poll(&guest,&b,&wb,&eb,dt);
+        for(int i=0;i<LAN_PLAYERS-1;i++) {
+            if(extra_holds_revive[i]) extra[i].outgoing.actions|=LAN_REVIVE;
+            lan_poll(&extra[i],&extra_game[i],&extra_world[i],&extra_enemies[i],dt);
+        }
         lan_poll(&host,&a,&wa,&ea,dt);
         lan_host_step(&host,&a,&wa,&ea,&keys,dt);
     }
@@ -24,57 +33,123 @@ static void test_rescue(void) {
     ea.wave.enabled=0;
     ea.spawning=0;
     for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
-    a.x=6; a.z=8; host.remote.x=6; host.remote.z=9.3f;
-    host.guest.health=0; host.guest.grab.state=GRAB_DEAD;
-    host.remote.torn=1;
+    a.x=6; a.z=8; host.members[1].game.x=6; host.members[1].game.z=9.3f;
+    host.members[1].player.health=0; host.members[1].player.grab.state=GRAB_DEAD;
+    host.members[1].game.torn=1;
 
     /* Uma parede curta entre os jogadores bloqueia as duas acoes. */
     int wall=wa.box_count++;
     wa.boxes[wall]=(Box){.x=6,.z=8.65f,.sx=1,.sz=.16f,.solid=1};
     keys.actions=LAN_DRAG|LAN_REVIVE; tick(1);
     keys.actions=LAN_REVIVE; tick(370);
-    assert(!host.drag_owner && !host.revive_progress && eb.health==0);
+    assert(!host.members[1].drag_owner && !host.members[1].revive_progress && eb.health==0);
     wa.box_count--;
 
     keys.actions=LAN_DRAG; tick(1);
     keys.actions=0; keys.forward=1; tick(55);
     keys.forward=0; tick(20);
-    assert(host.drag_owner==LAN_HOST && guest.drag_owner==LAN_HOST);
-    assert(b.z<8.3f && fabsf(b.z-host.remote.z)<.03f);
+    assert(host.members[1].drag_owner==1 && guest.members[1].drag_owner==1);
+    assert(b.z<8.3f && fabsf(b.z-host.members[1].game.z)<.03f);
     assert(fabsf(a.z-(8-2.5f*55/120))<.03f);
 
     /* O corpo permanece do outro lado quando o caminho deixa de estar livre. */
-    float body_z=host.remote.z;
+    float body_z=host.members[1].game.z;
     wa.box_count++;
     wa.boxes[wall].z=(a.z+body_z)*.5f;
     tick(10);
-    assert(!host.drag_owner && host.remote.z==body_z);
+    assert(!host.members[1].drag_owner && host.members[1].game.z==body_z);
     wa.box_count--;
 
     keys.actions=LAN_REVIVE; tick(160);
-    assert(host.revive_progress>1 && guest.revive_progress>1 && eb.health==0);
+    assert(host.members[1].revive_progress>1 && guest.members[1].revive_progress>1 && eb.health==0);
     keys.actions=0; tick(15);
-    assert(!guest.drag_owner && !guest.revive_progress && eb.health==0);
+    assert(!guest.members[1].drag_owner && !guest.members[1].revive_progress && eb.health==0);
     keys.actions=LAN_REVIVE; tick(350);
-    assert(host.guest.health==0);
+    assert(host.members[1].player.health==0);
     tick(30); keys.actions=0;
-    assert(host.guest.health==50 && eb.health==50 && eb.grab.state==GRAB_NONE);
+    assert(host.members[1].player.health==50 && eb.health==50 && eb.grab.state==GRAB_NONE);
     assert(!b.torn && b.weapon==RIFLE && b.wallet==1000);
 
     /* O convidado pode arrastar e reanimar o anfitriao pelo protocolo. */
     ea.health=0; ea.grab.state=GRAB_DEAD; a.wallet=42;
     guest.outgoing.actions=LAN_DRAG; tick(15);
-    assert(guest.drag_owner==LAN_GUEST);
+    assert(guest.members[0].drag_owner==2);
     guest.outgoing.actions=LAN_DRAG; tick(15);
-    assert(!guest.drag_owner);
+    assert(!guest.members[0].drag_owner);
     guest_holds_revive=1; tick(380); guest_holds_revive=0;
-    assert(ea.health==50 && ea.grab.state==GRAB_NONE && guest.remote_health==50);
+    assert(ea.health==50 && ea.grab.state==GRAB_NONE && guest.members[0].player.health==50);
     assert(a.wallet==42);
 
-    ea.health=host.guest.health=0;
+    ea.health=host.members[1].player.health=0;
     keys.actions=LAN_REVIVE; guest_holds_revive=1; tick(380);
     keys.actions=0; guest_holds_revive=0;
-    assert(!ea.health && !eb.health && !guest.fallen_player);
+    assert(!ea.health && !eb.health && !guest.members[0].reviver && !guest.members[1].reviver);
+}
+
+static void connect_extra(int i) {
+    game_init(&extra_game[i]);
+    world_init(&extra_world[i]);
+    enemies_init(&extra_enemies[i],7);
+    assert(lan_start(&extra[i],LAN_GUEST,"127.0.0.1",LAN_PORT+1));
+    extra[i].outgoing.yaw=-90;
+    tick(40);
+}
+
+static void test_four_players(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    connect_extra(0); connect_extra(1);
+    assert(guest.slot==1 && extra[0].slot==2 && extra[1].slot==3);
+    assert(strstr(host.status,"4/4") && strstr(extra[1].status,"4/4"));
+    for(int i=0;i<LAN_PLAYERS;i++)
+        assert(extra[1].members[i].active && extra[1].members[i].player.health==100);
+    connect_extra(2);
+    assert(!extra[2].ready && strstr(extra[2].status,"sala cheia"));
+    lan_close(&extra[2]);
+
+    extra[1].outgoing.side=1; tick(48);
+    extra[1].outgoing.side=0; tick(15);
+    assert(extra_game[1].x>5 && fabsf(guest.members[3].game.x-extra_game[1].x)<.05f);
+    assert(fabsf(guest.members[2].game.x-2.8f)<.01f);
+
+    wave_start(&ea); ea.wave.pending=0; tick(15);
+    keys.actions=LAN_VOTE; tick(1); keys.actions=0;
+    guest.outgoing.actions=LAN_VOTE; extra[0].outgoing.actions=LAN_VOTE; tick(20);
+    assert(ea.wave.players==4 && ea.wave.votes==7 && ea.wave.rest>0);
+    extra[1].outgoing.actions=LAN_VOTE; tick(20);
+    assert(ea.wave.number==2 && ea.wave.pending==18 && extra_enemies[0].wave.rest==0);
+
+    ea.spawning=0; ea.wave.enabled=0;
+    a.x=6; a.z=8;
+    for(int i=1;i<LAN_PLAYERS;i++) host.members[i].game.z=8;
+    host.members[1].game.x=6.8f; host.members[2].game.x=9; host.members[3].game.x=10;
+    a.infected=1; a.infection_clock=0;
+    tick(15);
+    assert(b.infected && !extra_game[0].infected && !extra_game[1].infected);
+    a.infected=a.frenzy=0;
+
+    /* Duas pessoas podem resgatar corpos diferentes no mesmo intervalo. */
+    host.members[1].player.health=0;
+    host.members[2].player.health=0;
+    keys.actions=LAN_REVIVE; extra_holds_revive[1]=1;
+    tick(150);
+    assert(guest.members[1].revive_progress>1 && guest.members[2].revive_progress>1);
+    assert(guest.members[1].reviver==1 && guest.members[2].reviver==4);
+    tick(230);
+    keys.actions=0; extra_holds_revive[1]=0;
+    assert(eb.health==50 && extra_enemies[0].health==50);
+
+    /* Solta o corpo ao desconectar e libera a vaga, sem herdar o voto da sessao anterior. */
+    host.members[2].player.health=0;
+    extra[1].outgoing.actions=LAN_DRAG; tick(15);
+    assert(guest.members[2].drag_owner==4);
+    ea.wave=(Wave){.enabled=1,.number=2,.rest=50,.votes=8};
+    lan_close(&extra[1]); tick(15);
+    assert(!guest.members[3].active && !guest.members[2].drag_owner);
+    assert(ea.wave.players==3 && !ea.wave.votes && strstr(guest.status,"3/4"));
+    connect_extra(1);
+    assert(extra[1].slot==3 && strstr(extra[1].status,"4/4") && !ea.wave.votes);
+    assert(extra_enemies[1].health==100 && extra_game[1].wallet==0);
+    for(int i=0;i<2;i++) lan_close(&extra[i]);
 }
 
 int main(void) {
@@ -86,16 +161,16 @@ int main(void) {
     guest.outgoing.yaw=-90;
     tick(100);
     assert(host.ready && guest.ready);
-    assert(fabsf(b.x-1.4f)<.01f && guest.remote.x==a.x);
+    assert(fabsf(b.x-1.4f)<.01f && guest.members[0].game.x==a.x);
 
     guest.outgoing.forward=1;
     tick(48);
     guest.outgoing.forward=0;
     tick(16);
-    assert(b.z<7 && fabsf(b.z-host.remote.z)<.10f);
+    assert(b.z<7 && fabsf(b.z-host.members[1].game.z)<.10f);
 
     Zombie *z=&ea.zombies[0];
-    z->state=Z_WALKING; z->z=host.remote.z-3; z->x=host.remote.x;
+    z->state=Z_WALKING; z->z=host.members[1].game.z-3; z->x=host.members[1].game.x;
     guest.outgoing.actions=LAN_FIRE;
     tick(25);
     assert(b.magazine==11 && a.magazine==12 && ea.kills==1 && eb.kills==1);
@@ -104,13 +179,13 @@ int main(void) {
     assert(b.magazine==12 && b.reserve==47);
 
     /* O convidado abre a porta e ambos recebem o mesmo estado. */
-    host.remote.x=0; host.remote.z=4.7f;
+    host.members[1].game.x=0; host.members[1].game.z=4.7f;
     guest.outgoing.interact=1;
     tick(95);
     assert(wa.houses[0].door>.99f && wb.houses[0].door>.99f);
 
     /* O QTE do convidado progride sem capturar o anfitriao. */
-    host.remote.x=6; host.remote.z=8;
+    host.members[1].game.x=6; host.members[1].game.z=8;
     z=&ea.zombies[1]; z->state=Z_WALKING; z->x=6; z->z=7;
     tick(65);
     assert(eb.grab.state==GRAB_MASH && ea.grab.state==GRAB_NONE);
@@ -127,7 +202,7 @@ int main(void) {
     wave_start(&ea);
     ea.wave.pending=0;
     for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
-    host.remote.wallet=1000; tick(15);
+    host.members[1].game.wallet=1000; tick(15);
     assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1000);
     guest.outgoing.buy=RIFLE+1; tick(15);
     assert(b.weapon==RIFLE && b.wallet==300 && a.weapon==PISTOL);
@@ -135,9 +210,10 @@ int main(void) {
     assert(eb.wave.votes==2 && eb.wave.rest>0);
     keys.actions=LAN_VOTE; tick(1); keys.actions=0; tick(15);
     assert(ea.wave.number==2 && eb.wave.number==2 && !eb.wave.rest);
-    guest.outgoing.buy=SHOTGUN+1; host.remote.wallet=1000; tick(15);
+    guest.outgoing.buy=SHOTGUN+1; host.members[1].game.wallet=1000; tick(15);
     assert(b.wallet==1000 && b.weapon==RIFLE);
     test_rescue();
+    test_four_players();
     lan_close(&guest); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, arraste e reanimacao nos dois sentidos.");
+    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, resgate simultaneo e sala de ate quatro jogadores.");
 }
