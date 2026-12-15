@@ -80,6 +80,21 @@ Se um jogador cair, um companheiro pode chegar perto e segurar **E** por **3 seg
 
 Uma partida nova começa com seis zumbis. O total aumenta a cada onda. A partir da segunda, são adicionados três zumbis por jogador além do anfitrião. A chance de um zumbi nascer especial começa na segunda onda, sobe oito pontos percentuais por onda e chega a 80%. A preparação de 60 segundos começa quando o último inimigo da onda cai. Durante o intervalo, **B** abre a loja, **V** vota para avançar e as caixas de munição das casas são reabastecidas. No solo, um voto basta. No multiplayer, todos os jogadores conectados precisam votar. O relógio da loja continua correndo. A compra é confirmada pelo anfitrião.
 
+### Rotas e objetivos
+
+Cada onda concluída rende **$50 por jogador conectado**. Nas ondas 5, 15, 25 e seguintes, a equipe escolhe entre buscar recursos na cidade ou caçar na mata. Nas ondas 10, 20, 30 e seguintes, escolhe entre a casa abandonada e a base militar. Vote com **1** ou **2**. A maioria vence assim que todos votarem ou após 30 segundos. Em empate vale o voto do anfitrião. Se ele não votar, vale a opção 1.
+
+| Destino | Objetivo compartilhado | Armas e recursos |
+|---|---|---|
+| Cidade | Recolher 15 comidas e 10 águas passando perto dos itens | Pistola e escopeta |
+| Mata | Abater 5 cervos. Aparece um por onda e o próximo substitui o que escapar | Pistola, M4A4 e AWP |
+| Casa abandonada | Completar as 5 ondas | Pistola, escopeta e armadilhas |
+| Base militar | Completar as 5 ondas com apenas zumbis especiais | Todas as armas |
+
+O mapa novo começa com 30 segundos de preparação. Na cidade e na mata, se o objetivo estiver incompleto após a quinta onda do local, a equipe tem até 60 segundos para terminá-lo. A expedição acaba se o prazo vencer. Armas fora da lista do mapa ficam no inventário e podem voltar a ser equipadas em outro destino.
+
+A casa abandonada tem escada funcional, móveis e janelas nos dois andares. Na preparação, abra a loja com **B** e compre a escopeta de fio ($100), a armadilha de urso ($75) ou os machados de queda ($125). A compra instala a armadilha em um ponto marcado da casa. Ela dispara contra zumbis próximos e se rearma após alguns segundos.
+
 Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores infectados e aplicadas imediatamente. Enquanto alguém estiver infectado, a morte de qualquer zumbi especial tem 10% de chance de soltar uma vacina. O primeiro surto começa após cerca de 22 segundos, e os seguintes após 27 segundos. Pressione **E** 9 vezes no primeiro surto e mais três vezes a cada surto posterior. Nos dois segundos antes do surto, o personagem baixa a cabeça e leva as duas mãos às têmporas. Durante o surto, ele guarda a arma e corre de mãos vazias como um Viral. Quando agarra um companheiro, a vítima pode apertar **E** repetidamente para escapar com um soco e um empurrão. Se falhar, a mordida transmite a infecção e a solta. O captor ainda pode encerrar o próprio surto com **E**, o que também libera a vítima.
 
 | Zumbi | Dinheiro | Comportamento |

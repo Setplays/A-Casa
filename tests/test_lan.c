@@ -237,6 +237,23 @@ static void test_delayed_network(void) {
     guest.outgoing.side=0;
 }
 
+static void test_route(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    wave_start(&ea);
+    ea.wave.number=5; ea.wave.pending=0;
+    tick(20);
+    assert(eb.campaign.phase==ROUTE_VOTE);
+    keys.actions=LAN_ROUTE_A; tick(1); keys.actions=0; tick(12);
+    assert(guest.ready && wb.map==MAP_HOME && eb.campaign.route_votes[0]==1);
+    guest.outgoing.actions=LAN_ROUTE_A; tick(20);
+    assert(wa.map==MAP_CITY && wb.map==MAP_CITY && eb.wave.number==6);
+    assert(eb.wave.entry && eb.wave.rest>28 && eb.campaign.phase==ROUTE_PLAY);
+    assert(b.wallet==50 && a.wallet==50);
+    host.members[1].game.x=wa.supplies[0].x;
+    host.members[1].game.z=wa.supplies[0].z; tick(15);
+    assert(eb.campaign.food==1 && eb.campaign.collected==1);
+}
+
 int main(void) {
     game_init(&a); game_init(&b);
     world_init(&wa); world_init(&wb);
@@ -288,9 +305,9 @@ int main(void) {
     ea.wave.pending=0;
     for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
     host.members[1].game.wallet=1000; tick(15);
-    assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1000);
+    assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1050);
     guest.outgoing.buy=RIFLE+1; tick(15);
-    assert(b.weapon==RIFLE && b.wallet==650 && a.weapon==PISTOL);
+    assert(b.weapon==RIFLE && b.wallet==700 && a.weapon==PISTOL);
     guest.outgoing.actions=LAN_VOTE; tick(15);
     assert(eb.wave.votes==2 && eb.wave.rest>0);
     keys.actions=LAN_VOTE; tick(1); keys.actions=0; tick(15);
@@ -300,6 +317,7 @@ int main(void) {
     test_rescue();
     test_four_players();
     test_delayed_network();
+    test_route();
     lan_close(&guest); lan_close(&host);
     puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");
 }

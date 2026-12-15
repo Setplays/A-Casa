@@ -74,3 +74,114 @@ void world_init(World *w) {
         box(w,x,1.5f*s,z,.48f*s,3*s,.48f*s,.27f,.16f,.08f,1);
     }
 }
+
+static void street_building(World *w,float x,float z,float height) {
+    box(w,x,height/2,z,8,height,8,.42f,.43f,.44f,BOX_GROUND);
+    for(int i=-1;i<=1;i++) for(int floor=0;floor<(int)(height/2.5f);floor++) {
+        float y=1.5f+floor*2.4f;
+        box(w,x+2.5f*i,y,z+4.03f,1.12f,.87f,.05f,.17f,.27f,.29f,0);
+        box(w,x+2.5f*i,y,z-4.03f,1.12f,.87f,.05f,.17f,.27f,.29f,0);
+    }
+}
+
+static void city(World *w) {
+    box(w,0,.013f,0,74,.026f,74,.30f,.31f,.31f,0);
+    for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) if(i && j)
+        street_building(w,i*12.f,j*12.f,5.f+((i+j+8)%3)*2.5f);
+    for(int i=-3;i<=3;i++) {
+        box(w,0,.033f,i*9.f,.13f,.01f,3.5f,.77f,.69f,.39f,0);
+        box(w,i*9.f,.033f,0,3.5f,.01f,.13f,.77f,.69f,.39f,0);
+    }
+    for(int i=0;i<MAX_SUPPLIES;i++) {
+        float x=(float[]){-30,-6,6,30}[i%4], z=-29.f+(i/4)*8.f;
+        /* Os suprimentos ficam nas ruas, inclusive nas travessas. */
+        w->supplies[w->supply_count++]=(Supply){x,z,i>=18};
+    }
+    for(int i=-2;i<=2;i++) {
+        box(w,2.5f,.43f,i*11.f,1.5f,.86f,3.4f,.20f,.34f,.39f,BOX_GROUND);
+        box(w,2.5f,1.03f,i*11.f,1.35f,.40f,1.7f,.31f,.41f,.44f,BOX_GROUND);
+    }
+}
+
+static void campaign_forest(World *w) {
+    for(int i=0;i<175;i++) {
+        float x=-35+random01()*70,z=-35+random01()*70;
+        if(hypotf(x,z-8)<5 || fabsf(x)<2 || fabsf(z)<1.5f ||
+           world_blocked(w,x,z,.6f)) continue;
+        float s=.75f+random01()*.7f;
+        w->trees[w->tree_count++]=(Tree){x,z,s};
+        box(w,x,1.45f*s,z,.45f*s,2.9f*s,.45f*s,.27f,.16f,.08f,BOX_GROUND);
+    }
+    box(w,0,.017f,0,2.6f,.03f,72,.39f,.31f,.20f,0);
+    box(w,0,.019f,0,72,.03f,2.1f,.39f,.31f,.20f,0);
+}
+
+static void mansion(World *w) {
+    w->houses[w->house_count++]=(House){0,0,18,14,6.0f,0,1,1};
+    for(int level=0;level<2;level++) {
+        float floor=level*3.f;
+        int solid=level?BOX_UPPER:BOX_GROUND;
+        for(int side=-1;side<=1;side+=2) {
+            box(w,side*9,floor+1.5f,0,.24f,3,14,.39f,.33f,.29f,solid);
+            float z=side*7;
+            for(int col=-1;col<=1;col++) {
+                float x=col*6.f;
+                if(!level && side==1 && !col) {
+                    box(w,-1.86f,1.5f,z,2.28f,3,.24f,.49f,.39f,.33f,solid);
+                    box(w,1.86f,1.5f,z,2.28f,3,.24f,.49f,.39f,.33f,solid);
+                    box(w,0,2.72f,z,1.44f,.56f,.24f,.49f,.39f,.33f,solid);
+                } else {
+                    box(w,x,floor+.50f,z,6,1,.24f,.49f,.39f,.33f,solid);
+                    box(w,x,floor+2.66f,z,6,.68f,.24f,.49f,.39f,.33f,solid);
+                    for(int flank=-1;flank<=1;flank+=2)
+                        box(w,x+flank*2.08f,floor+1.66f,z,1.84f,1.32f,.24f,.49f,.39f,.33f,solid);
+                    box(w,x,floor+1.66f,z,.075f,1.32f,.16f,.30f,.23f,.16f,0);
+                }
+            }
+        }
+        for(int room=-1;room<=1;room+=2) {
+            box(w,room*5.5f,floor+.35f,-3.4f,2.9f,.7f,1.05f,.24f,.35f,.31f,solid);
+            box(w,room*5.5f,floor+.88f,-3.84f,2.9f,.52f,.28f,.24f,.35f,.31f,solid);
+            box(w,room*5.5f,floor+.45f,-1.75f,2.3f,.9f,1.04f,.40f,.25f,.17f,solid);
+            box(w,room*7.8f,floor+.83f,-5.8f,.75f,1.66f,1.35f,.32f,.22f,.16f,solid);
+            box(w,room*4.65f,floor+.45f,3.6f,1.75f,.9f,2.5f,.45f,.25f,.22f,solid);
+            box(w,room*4.65f,floor+.94f,3.6f,1.70f,.08f,2.45f,.69f,.61f,.47f,0);
+        }
+    }
+    box(w,0,.015f,0,17.8f,.03f,13.8f,.31f,.24f,.19f,0);
+    /* A abertura da escada ocupa o corredor central, ao norte. */
+    box(w,-5.25f,2.93f,0,7.3f,.14f,13.8f,.36f,.27f,.19f,BOX_PLATFORM);
+    box(w,5.25f,2.93f,0,7.3f,.14f,13.8f,.36f,.27f,.19f,BOX_PLATFORM);
+    box(w,0,2.93f,2.6f,3.2f,.14f,8.6f,.36f,.27f,.19f,BOX_PLATFORM);
+    for(int i=0;i<12;i++) {
+        float height=(i+1)*.25f;
+        box(w,0,height*.5f,-2.f-i*.31f,2.7f,height,.31f,.44f,.33f,.23f,BOX_PLATFORM);
+    }
+    box(w,0,2.93f,-6.24f,3.2f,.14f,1.38f,.36f,.27f,.19f,BOX_PLATFORM);
+    box(w,0,6.03f,0,18.6f,.24f,14.6f,.25f,.19f,.16f,BOX_UPPER);
+}
+
+static void base(World *w) {
+    box(w,0,.012f,0,68,.024f,68,.29f,.31f,.27f,0);
+    for(int side=-1;side<=1;side+=2) {
+        box(w,side*30,1.5f,0,.45f,3,60,.42f,.43f,.34f,BOX_GROUND);
+        box(w,side*18,1.5f,side*30,24,3,.45f,.42f,.43f,.34f,BOX_GROUND);
+        box(w,side*17,2,-8,12,4,8,.24f,.31f,.25f,BOX_GROUND);
+        for(int i=0;i<4;i++)
+            box(w,side*(7+i*4),.85f,3+(i%2)*5,2.7f,1.7f,2.5f,.38f,.39f,.25f,BOX_GROUND);
+    }
+    for(int i=-3;i<=3;i++) box(w,0,.026f,i*8.f,.18f,.01f,3.1f,.72f,.67f,.37f,0);
+}
+
+void world_load(World *w,MapId map) {
+    if(map==MAP_HOME) { world_init(w); return; }
+    *w=(World){.map=map};
+    seed=337391u;
+    switch(map) {
+    case MAP_CITY: city(w); break;
+    case MAP_FOREST: campaign_forest(w); break;
+    case MAP_MANSION: mansion(w); break;
+    case MAP_BASE: base(w); break;
+    default: world_init(w); break;
+    }
+}

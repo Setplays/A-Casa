@@ -16,8 +16,18 @@ typedef enum { Z_UNUSED, Z_RISING, Z_WALKING, Z_FALLING, Z_CRAWLING, Z_STUNNED, 
 typedef enum { HIT_NONE, HIT_HEAD, HIT_BODY, HIT_LEG, HIT_OTHER_LEG } HitRegion;
 typedef enum { COMMON, VIRAL, MUSCLE, SLIME, INFECTIOUS } ZombieKind;
 typedef struct { float x,z; int cash,vaccine; } Loot;
+enum { ROUTE_PLAY, ROUTE_VOTE, ROUTE_FAILED };
 typedef struct {
-    int enabled, number, pending, votes, players;
+    unsigned collected, route_votes[2];
+    int food, water, hunted, phase, deer_wave, deer_alive;
+    float clock, deer_x, deer_z, deer_yaw;
+    float traps[TRAP_COUNT];
+} Campaign;
+extern const float trap_sites[TRAP_COUNT][2];
+extern const int trap_prices[TRAP_COUNT];
+extern const char *const trap_names[TRAP_COUNT];
+typedef struct {
+    int enabled, number, pending, votes, players, entry;
     float rest;
 } Wave;
 typedef struct {
@@ -44,6 +54,7 @@ typedef struct {
 typedef struct {
     Grapple grab;
     Wave wave;
+    Campaign campaign;
     Loot loot[MAX_LOOT];
     int has_infected;
     Zombie zombies[MAX_ZOMBIES]; Dirt dirt[MAX_DIRT]; int dirt_cursor;
@@ -55,7 +66,10 @@ typedef struct {
     float nav_doors[MAX_HOUSES];
 } Enemies;
 void wave_start(Enemies *e);
-void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float dt);
+void wave_tick(Enemies *e,const World *world,Game *const players[],int slots,unsigned votes,float dt);
+MapId campaign_vote(Enemies *e,const unsigned choices[],unsigned mask,float dt);
+void campaign_update(Enemies *e,const World *w,Game *const alive[],int slots,float dt);
+int campaign_buy_trap(Enemies *e,Game *g,const World *w,int trap);
 int infection_warning(const Game *g);
 float infection_warning_pose(const Game *g);
 int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt);

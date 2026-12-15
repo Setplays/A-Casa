@@ -58,7 +58,8 @@ int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
 }
 int grapple_try_player(Enemies *e,const World *w,const Game *victim,Game *attacker,int slot) {
     if(e->health<=0 || grapple_busy(e) || e->grab.cooldown>0 || victim->frenzy ||
-       !victim->grounded || !attacker->grounded || !attacker->frenzy) return 0;
+       !victim->grounded || !attacker->grounded || !attacker->frenzy ||
+       fabsf(victim->y-attacker->y)>.55f) return 0;
     float dx=attacker->x-victim->x,dz=attacker->z-victim->z;
     float dist=hypotf(dx,dz);
     if(dist>1.15f || !free_path(w,victim->x,victim->z,attacker->x,attacker->z,.06f)) return 0;

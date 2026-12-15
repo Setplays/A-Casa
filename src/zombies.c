@@ -43,7 +43,7 @@ void wave_start(Enemies *e) {
     e->wave=(Wave){.enabled=1,.number=1,.pending=6,.players=1};
     e->spawn_left=.5f; e->spawning=1;
 }
-void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float dt) {
+void wave_tick(Enemies *e,const World *world,Game *const players[],int slots,unsigned votes,float dt) {
     Wave *w=&e->wave;
     int count=0;
     unsigned mask=0;
@@ -55,21 +55,69 @@ void wave_tick(Enemies *e,Game *const players[],int slots,unsigned votes,float d
     }
     if(!w->enabled || !count) return;
     w->players=count;
+    Campaign *c=&e->campaign;
+    if(c->phase!=ROUTE_PLAY) return;
     if(w->rest>0) {
-        w->votes=(int)(((unsigned)w->votes|votes)&mask);
+        int checkpoint=w->number%5==0;
+        int objective=world->map==MAP_CITY?(c->food>=15 && c->water>=10):
+                      world->map==MAP_FOREST?c->hunted>=5:1;
+        if(checkpoint && objective) {
+            c->phase=ROUTE_VOTE; c->clock=30;
+            c->route_votes[0]=c->route_votes[1]=0;
+            return;
+        }
+        w->votes=checkpoint?0:(int)(((unsigned)w->votes|votes)&mask);
         w->rest=fmaxf(0,w->rest-dt);
-        if((unsigned)w->votes==mask) w->rest=0;
+        if(!checkpoint && (unsigned)w->votes==mask) w->rest=0;
         if(w->rest==0) {
-            if(w->number<1000000) w->number++;
-            w->pending=6+3*(w->number-1)+3*(count-1);
+            if(checkpoint) { c->phase=ROUTE_FAILED; e->spawning=0; return; }
+            if(!w->entry) {
+                if(w->number<1000000) w->number++;
+                w->pending=6+3*(w->number-1)+3*(count-1);
+            }
+            w->entry=0;
             w->votes=0; e->spawn_left=.5f; e->spawning=1;
         }
     } else if(w->pending==0 && enemies_alive(e)==0) {
         e->spawning=0; w->rest=WAVE_BREAK; w->votes=0;
-        for(int i=0;i<slots;i++) if(players[i])
+        for(int i=0;i<slots;i++) if(players[i]) {
+            players[i]->wallet+=50;
             memset(players[i]->ammo_taken,0,sizeof players[i]->ammo_taken);
+        }
     }
 }
+
+MapId campaign_vote(Enemies *e,const unsigned choices[],unsigned mask,float dt) {
+    Campaign *c=&e->campaign;
+    if(c->phase!=ROUTE_VOTE) return MAP_HOME;
+    int totals[2]={0};
+    for(int option=0;option<2;option++) c->route_votes[option]&=mask;
+    for(int i=0;i<4;i++) if(mask&(1u<<i)) {
+        if(choices[i]==1 || choices[i]==2) {
+            c->route_votes[0]&=~(1u<<i); c->route_votes[1]&=~(1u<<i);
+            c->route_votes[choices[i]-1]|=1u<<i;
+        }
+        for(int option=0;option<2;option++)
+            if(c->route_votes[option]&(1u<<i)) totals[option]++;
+    }
+    c->clock=fmaxf(0,c->clock-dt);
+    if(c->clock>0 && (c->route_votes[0]|c->route_votes[1])!=mask) return MAP_HOME;
+    int second=totals[1]>totals[0] || (totals[0]==totals[1] && (c->route_votes[1]&1));
+    return e->wave.number%10==5?(second?MAP_FOREST:MAP_CITY):(second?MAP_BASE:MAP_MANSION);
+}
+
+const float trap_sites[TRAP_COUNT][2]={{0,8.1f},{0,5.1f},{-3.1f,.5f}};
+const int trap_prices[TRAP_COUNT]={100,75,125};
+const char *const trap_names[TRAP_COUNT]={"Escopeta de fio","Armadilha de urso","Machados de queda"};
+
+int campaign_buy_trap(Enemies *e,Game *g,const World *world,int trap) {
+    if(world->map!=MAP_MANSION || trap<0 || trap>=TRAP_COUNT || e->wave.rest<=0 ||
+       e->campaign.phase!=ROUTE_PLAY || e->campaign.traps[trap] || g->wallet<trap_prices[trap]) return 0;
+    g->wallet-=trap_prices[trap];
+    e->campaign.traps[trap]=1;
+    return 1;
+}
+
 void loot_collect(Enemies *e,Game *g) {
     for(int i=0;i<MAX_LOOT;i++) {
         Loot *drop=&e->loot[i];
@@ -205,7 +253,8 @@ int enemies_spawn_at(Enemies *e,const World *w,const Game *g,float x,float z) {
         e->zombies[i]=(Zombie){0}; Zombie *a=&e->zombies[i];
         a->x=x; a->z=z; a->yaw=atan2f(g->x-x,g->z-z)*180/PI;
         a->state=Z_RISING; a->phase=rand01(e)*6.28f;
-        if(e->wave.enabled) {
+        if(w->map==MAP_BASE) a->kind=VIRAL+(int)(rand01(e)*4);
+        else if(e->wave.enabled) {
             float chance=fminf(.80f,.08f*(e->wave.number-1));
             if(rand01(e)<chance) a->kind=VIRAL+(int)(rand01(e)*4);
         }
@@ -413,7 +462,8 @@ static float tether_ray(const Zombie *z,const float o[3],const float d[3],float 
     return limit;
 }
 HitRegion enemies_fire(Enemies *e,Game *g,const World *w) {
-    if(e->health<=0||g->frenzy||infection_warning(g)||grapple_busy(e)||!game_shoot(g)) return HIT_NONE;
+    if(e->health<=0||g->frenzy||infection_warning(g)||grapple_busy(e)||
+       !world_weapon_allowed(w,g->weapon)||!game_shoot(g)) return HIT_NONE;
     static const float spread[4][2]={{-.015f,-.013f},{.019f,-.010f},{-.023f,.019f},{.014f,.021f}};
     HitRegion result=HIT_NONE;
     int count=g->weapon==SHOTGUN?4:1;
@@ -428,6 +478,17 @@ HitRegion enemies_fire(Enemies *e,Game *g,const World *w) {
             if(t<best) { best=t; index=i; region=part; }
             t=tether_ray(&e->zombies[i],o,d,best);
             if(t<best) { best=t; index=i; region=HIT_NONE; }
+        }
+        Campaign *c=&e->campaign;
+        if(w->map==MAP_FOREST && c->deer_alive) {
+            float lo[]={c->deer_x-.52f,.13f,c->deer_z-.52f};
+            float hi[]={c->deer_x+.52f,1.43f,c->deer_z+.52f};
+            if(ray_box(o,d,lo,hi)<best) {
+                c->deer_alive=0; c->hunted++;
+                e->feedback=.6f; e->last_headshot=0;
+                result=HIT_BODY;
+                continue;
+            }
         }
         if(index<0) continue;
         if(region==HIT_NONE) { e->zombies[index].severed=1; e->feedback=.6f; e->last_headshot=0; }
@@ -571,5 +632,73 @@ void enemies_update(Enemies *e,const World *w,Game *g,float dt) {
             z->think_left=0;
         }
         z->phase+=dt*(z->state==Z_CRAWLING?5:8);
+    }
+}
+
+
+static void move_deer(Enemies *e,const World *w,Game *const alive[],int slots,float dt) {
+    Campaign *c=&e->campaign;
+    Game *closest=NULL;
+    float best=INFINITY;
+    for(int i=0;i<slots;i++) if(alive[i]) {
+        float distance=hypotf(alive[i]->x-c->deer_x,alive[i]->z-c->deer_z);
+        if(distance<best) { best=distance; closest=alive[i]; }
+    }
+    if(!closest) return;
+    if(c->deer_wave!=e->wave.number) {
+        c->deer_alive=0;
+        for(int i=0;i<160;i++) {
+            float a=rand01(e)*2*PI, d=6+rand01(e)*8;
+            float x=closest->x+cosf(a)*d,z=closest->z+sinf(a)*d;
+            if(world_blocked(w,x,z,.6f)) continue;
+            c->deer_x=x; c->deer_z=z; c->deer_yaw=a*180/PI;
+            c->deer_wave=e->wave.number; c->deer_alive=1;
+            break;
+        }
+    }
+    if(!c->deer_alive) return;
+    float heading=c->deer_yaw*PI/180;
+    if(hypotf(c->deer_x-closest->x,c->deer_z-closest->z)<16) heading=atan2f(c->deer_z-closest->z,c->deer_x-closest->x);
+    for(int i=0;i<12;i++) {
+        float angle=heading+((i+1)/2)*(i%2?1:-1)*PI/6;
+        float x=c->deer_x+cosf(angle)*8.2f*dt,z=c->deer_z+sinf(angle)*8.2f*dt;
+        if(world_blocked(w,x,z,.42f)) continue;
+        c->deer_x=x; c->deer_z=z; c->deer_yaw=angle*180/PI;
+        break;
+    }
+}
+
+void campaign_update(Enemies *e,const World *w,Game *const alive[],int slots,float dt) {
+    Campaign *c=&e->campaign;
+    if(!e->wave.enabled || c->phase!=ROUTE_PLAY) return;
+    if(w->map==MAP_CITY) {
+        for(int i=0;i<w->supply_count;i++) {
+            unsigned bit=1u<<i;
+            if(c->collected&bit) continue;
+            const Supply *item=&w->supplies[i];
+            for(int j=0;j<slots;j++) if(alive[j] && hypotf(item->x-alive[j]->x,item->z-alive[j]->z)<1.1f) {
+                c->collected|=bit;
+                if(item->water) c->water++; else c->food++;
+                break;
+            }
+        }
+    } else if(w->map==MAP_FOREST && !e->wave.entry) move_deer(e,w,alive,slots,dt);
+    else if(w->map==MAP_MANSION) {
+        for(int i=0;i<TRAP_COUNT;i++) {
+            if(c->traps[i]<=0) continue;
+            c->traps[i]=fmaxf(1,c->traps[i]-dt);
+            if(c->traps[i]>1 || e->wave.rest>0) continue;
+            for(int j=0;j<MAX_ZOMBIES;j++) {
+                Zombie *z=&e->zombies[j];
+                if(z->held || (z->state!=Z_WALKING && z->state!=Z_CRAWLING) ||
+                   hypotf(trap_sites[i][0]-z->x,trap_sites[i][1]-z->z)>(i==1?.82f:1.42f)) continue;
+                if(i==1) {
+                    weapon_damage(e,j,HIT_LEG,PISTOL);
+                    if(z->state!=Z_DEAD) { z->stun=3; z->knock_pose=1; }
+                } else weapon_damage(e,j,i==0?HIT_HEAD:HIT_BODY,i==0?SHOTGUN:SNIPER);
+                c->traps[i]=i==1?7.f:10.f;
+                break;
+            }
+        }
     }
 }

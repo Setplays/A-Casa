@@ -21,7 +21,7 @@ static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
-typedef enum { PLAY, HOME, SETTINGS, MULTIPLAYER, PAUSE, SESSION, SHOP } Screen;
+typedef enum { PLAY, HOME, SETTINGS, MULTIPLAYER, PAUSE, SESSION, SHOP, ROUTE } Screen;
 static Screen screen;
 static int fire_held;
 static int sensitivity=100, field=0, pointer_x, pointer_y;
@@ -70,23 +70,28 @@ static void draw_world(void) {
         glutSolidCone(1.25*t->scale,3*t->scale,8,1); glPopMatrix();
     }
     for(int i=0;i<world.house_count;i++) {
-        House *h=&world.houses[i]; roof(h);
+        House *h=&world.houses[i];
+        if(world.map!=MAP_MANSION) roof(h);
         glPushMatrix(); glTranslatef(h->x-.7f,0,h->z+h->d/2+.11f);
         glRotatef(h->door*90,0,1,0);
         cube(.7f,1.2f,0,1.4f,2.4f,.12f,h->main_house?.12f:.35f,.22f,.29f);
         cube(1.22f,1.15f,.09f,.1f,.1f,.1f,.82f,.65f,.24f); glPopMatrix();
+        if(world.map==MAP_HOME) {
         /* Janelas decorativas na fachada: nao atravessaveis. */
         cube(h->x+h->w*.32f,1.7f,h->z+h->d/2+.12f,.9f,.95f,.04f,.16f,.39f,.43f);
         cube(h->x+h->w*.32f,1.7f,h->z+h->d/2+.15f,.06f,1,.05f,.2f,.13f,.08f);
         cube(h->x+h->w*.32f,1.7f,h->z+h->d/2+.15f,.95f,.06f,.05f,.2f,.13f,.08f);
+        }
         if(!game.ammo_taken[i]) {
             cube(h->x,.22f,h->z-1.1f,.5f,.44f,.4f,.2f,.35f,.12f);
             cube(h->x,.23f,h->z-.89f,.34f,.10f,.01f,.9f,.76f,.21f);
         }
     }
+    if(world.map==MAP_HOME) {
     cube(1.8f,3.8f,0,.8f,1.6f,.9f,.4f,.4f,.4f);
     cube(1.8f-2.5f*(1-game.chimney),4.9f-4.5f*(1-game.chimney),0,
          1.3f,.5f,1.3f,.28f,.28f,.3f);
+    }
     /* Limite fisico do mapa assinalado por cerca. */
     for(int i=-36;i<=36;i+=4) {
         cube((float)i,.8f,37,.16f,1.6f,.16f,.26f,.21f,.13f);
@@ -98,6 +103,52 @@ static void draw_world(void) {
         float y=.5f+i*.65f;
         cube(0,y,37,74,.09f,.09f,.34f,.28f,.17f); cube(0,y,-37,74,.09f,.09f,.34f,.28f,.17f);
         cube(37,y,0,.09f,.09f,74,.34f,.28f,.17f); cube(-37,y,0,.09f,.09f,74,.34f,.28f,.17f);
+    }
+}
+static void draw_objectives(void) {
+    const Campaign *c=&enemies.campaign;
+    if(world.map==MAP_CITY) {
+        for(int i=0;i<world.supply_count;i++) if(!(c->collected&(1u<<i))) {
+            const Supply *item=&world.supplies[i];
+            float x=item->x,z=item->z;
+            if(item->water) {
+                cube(x,.31f,z,.32f,.62f,.36f,.26f,.66f,.87f);
+                cube(x,.66f,z,.16f,.09f,.16f,.84f,.92f,.93f);
+            } else {
+                cube(x,.22f,z,.49f,.44f,.51f,.52f,.32f,.13f);
+                cube(x,.25f,z+.258f,.36f,.19f,.02f,.92f,.73f,.31f);
+            }
+        }
+    } else if(world.map==MAP_FOREST && c->deer_alive) {
+        glPushMatrix(); glTranslatef(c->deer_x,0,c->deer_z); glRotatef(90-c->deer_yaw,0,1,0);
+        cube(0,.82f,0,.51f,.49f,1.10f,.55f,.33f,.18f);
+        cube(0,1.02f,.45f,.24f,.55f,.27f,.63f,.40f,.24f);
+        cube(0,1.33f,.60f,.31f,.24f,.36f,.62f,.45f,.30f);
+        for(int side=-1;side<=1;side+=2) {
+            cube(side*.17f,.35f,-.36f,.105f,.70f,.11f,.47f,.31f,.22f);
+            cube(side*.17f,.35f,.36f,.105f,.70f,.11f,.47f,.31f,.22f);
+            cube(side*.16f,1.48f,.50f,.10f,.15f,.13f,.62f,.44f,.27f);
+            cube(side*.12f,1.55f,.55f,.035f,.26f,.045f,.74f,.58f,.41f);
+        }
+        glPopMatrix();
+    } else if(world.map==MAP_MANSION) {
+        for(int i=0;i<TRAP_COUNT;i++) {
+            float x=trap_sites[i][0],z=trap_sites[i][1], state=c->traps[i];
+            cube(x,.025f,z,.95f,.05f,.90f,state>1?.50f:.32f,state==1?.68f:.36f,.14f);
+            if(state<=0) continue;
+            if(i==0) {
+                cube(x,.45f,z,.18f,.68f,.16f,.34f,.25f,.16f);
+                cube(x,.76f,z,.15f,.12f,.68f,.23f,.24f,.25f);
+            } else if(i==1) {
+                cube(x,.14f,z,.66f,.13f,.48f,.39f,.40f,.42f);
+                cube(x-.24f,.20f,z,.14f,.13f,.49f,.59f,.60f,.61f);
+                cube(x+.24f,.20f,z,.14f,.13f,.49f,.59f,.60f,.61f);
+            } else {
+                float y=state>8?1.25f:2.42f;
+                cube(x,y,z,.10f,.45f,.09f,.51f,.36f,.21f);
+                cube(x,y-.18f,z,.39f,.25f,.14f,.56f,.58f,.58f);
+            }
+        }
     }
 }
 static void puff(void) {
@@ -186,13 +237,28 @@ static void hud(const Game *view) {
     if(enemies.wave.enabled) {
         int vote_count=0;
         for(int i=0;i<LAN_PLAYERS;i++) vote_count+=(enemies.wave.votes>>i)&1;
-        if(enemies.wave.rest>0) snprintf(line,sizeof line,
+        if(enemies.wave.rest>0 && enemies.wave.number%5==0)
+            snprintf(line,sizeof line,"PRAZO DO OBJETIVO %02ds | [B] LOJA | $%d",
+                (int)ceilf(enemies.wave.rest),game.wallet);
+        else if(enemies.wave.rest>0) snprintf(line,sizeof line,
             "PREPARACAO %02ds | [B] LOJA | [V] PULAR %d/%d | $%d",
             (int)ceilf(enemies.wave.rest),vote_count,enemies.wave.players,game.wallet);
         else snprintf(line,sizeof line,"ONDA %d | RESTAM %d | $%d | [1-4] ARMAS",
             enemies.wave.number,enemies.wave.pending+enemies_alive(&enemies),game.wallet);
         rect(12,height-131,(float)strlen(line)*8+12,19,.09f,.11f,.08f);
         glColor3f(.96f,.85f,.54f); text(18,height-125,line);
+    }
+    if(world.map!=MAP_HOME && enemies.wave.enabled) {
+        const Campaign *c=&enemies.campaign;
+        const char *objective="BASE MILITAR | APENAS ESPECIAIS";
+        if(world.map==MAP_CITY) {
+            snprintf(line,sizeof line,"CIDADE | COMIDA %d/15  AGUA %d/10",c->food,c->water);
+            objective=line;
+        } else if(world.map==MAP_FOREST) {
+            snprintf(line,sizeof line,"MATA | CERVOS %d/5",c->hunted);
+            objective=line;
+        } else if(world.map==MAP_MANSION) objective="CASA ABANDONADA | SOBREVIVA 5 ONDAS";
+        glColor3f(.95f,.84f,.56f); text(18,height-149,objective);
     }
     if(game.infected) {
         glColor3f(1,.43f,.37f);
@@ -283,7 +349,7 @@ static void draw_teammate(int slot,const Game *view) {
     const float *color=colors[slot];
     if(member->player.health<=0) {
         glPushMatrix();
-        glTranslatef(pose_net.x,.18f,pose_net.z); glRotatef(90-pose_net.yaw,0,1,0);
+        glTranslatef(pose_net.x,fmaxf(.18f,pose_net.y-EYE_HEIGHT+.18f),pose_net.z); glRotatef(90-pose_net.yaw,0,1,0);
         cube(0,0,.55f,.60f,.26f,.66f,color[0],color[1],color[2]);
         cube(0,-.01f,1.03f,.35f,.25f,.33f,.73f,.54f,.39f);
         if(g->torn)
@@ -348,7 +414,7 @@ static void display(void) {
     float ux=-cosf(a)*sinf(p)*cosf(r)-sinf(a)*sinf(r);
     float uy=cosf(p)*cosf(r),uz=-sinf(a)*sinf(p)*cosf(r)+cosf(a)*sinf(r);
     gluLookAt(view.x,view.y,view.z,view.x+fx,view.y+fy,view.z+fz,ux,uy,uz);
-    draw_world();
+    draw_world(); draw_objectives();
     if(lan.ready) for(int i=0;i<LAN_PLAYERS;i++)
         if(i!=lan.slot && lan.members[i].active) draw_teammate(i,&camera);
     draw_player_blood(&enemies,&game);
@@ -357,7 +423,7 @@ static void display(void) {
         lan_view_zombies(&lan,visual,enemies.zombies);
         draw_enemies(&enemies,visual);
     } else draw_enemies(&enemies,enemies.zombies);
-    draw_smoke();
+    if(world.map==MAP_HOME) draw_smoke();
     if(screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP) {
         if(grapple_busy(&enemies)) draw_grapple_hands(&enemies,(float)width/height);
         else if(enemies.health>0 && (game.frenzy || infection_warning(&game)))
@@ -434,7 +500,7 @@ static void timer(int value) {
         snprintf(menu_status,sizeof menu_status,"%s",lan.status);
         lan_close(&lan); screen=MULTIPLAYER; capture(0);
     }
-    if(lan.role==LAN_HOST || (!lan.role && (locked || screen==SHOP) && (enemies.health>0 || grapple_animating(&enemies) || (local_input.actions&LAN_RESET)) && !enemy_render_test && !qte_preview)) {
+    if(lan.role==LAN_HOST || (!lan.role && (locked || screen==SHOP || screen==ROUTE) && (enemies.health>0 || grapple_animating(&enemies) || (local_input.actions&LAN_RESET)) && !enemy_render_test && !qte_preview)) {
         accumulator+=dt;
         while(accumulator>=LAN_TICK) {
             float step=LAN_TICK;
@@ -442,6 +508,11 @@ static void timer(int value) {
             if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { capture(0); accumulator=0; break; }
         }
     } else accumulator=0;
+    if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==PAUSE || screen==SESSION)) {
+        screen=ROUTE; capture(0);
+    } else if(screen==ROUTE && enemies.campaign.phase==ROUTE_PLAY) {
+        screen=PLAY; capture(enemies.health>0);
+    }
     if(screen==SHOP && enemies.wave.rest<=0) { screen=PLAY; capture(enemies.health>0); }
     glutPostRedisplay(); glutTimerFunc(8,timer,0);
 }
@@ -610,6 +681,16 @@ static void adjust_sensitivity(int value) {
     save_sensitivity();
 }
 static void menu_key(unsigned char key) {
+    if(screen==ROUTE) {
+        LanInput *input=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
+        if(enemies.campaign.phase==ROUTE_VOTE && (key=='1'||key=='2')) {
+            input->actions&=~(LAN_ROUTE_A|LAN_ROUTE_B);
+            input->actions|=key=='1'?LAN_ROUTE_A:LAN_ROUTE_B;
+        } else if(enemies.campaign.phase==ROUTE_FAILED && key=='t' && lan.role!=LAN_GUEST)
+            local_input.actions|=LAN_RESET;
+        else if(key=='q') go_home();
+        return;
+    }
     if(key==27) {
         if(screen==SESSION) screen=PAUSE;
         else if(screen==PAUSE || screen==SHOP) resume_game();
@@ -671,14 +752,24 @@ static void menu_click(int px,int py) {
     case SESSION:
         if(row_hit(x,y,153)) screen=PAUSE;
         break;
+    case ROUTE:
+        if(row_hit(x,y,275)) menu_key('1');
+        else if(row_hit(x,y,203)) menu_key('2');
+        else if(row_hit(x,y,149)) menu_key('t');
+        else if(row_hit(x,y,95)) menu_key('q');
+        break;
     case SHOP: {
         if(row_hit(x,y,110)) { resume_game(); break; }
         LanInput *i=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
         for(int j=0;j<WEAPONS;j++) {
             float row=386-j*62.f;
+            if(!world_weapon_allowed(&world,j)) continue;
             if(j && button_hit(x,y,240,row,230,46)) i->buy=(unsigned)j+1;
             if(button_hit(x,y,480,row,238,46)) i->buy=(unsigned)(WEAPONS+j+1);
         }
+        if(world.map==MAP_MANSION)
+            for(int j=0;j<TRAP_COUNT;j++)
+                if(button_hit(x,y,195+j*194.f,159,188,39)) i->buy=(unsigned)(2*WEAPONS+j+1);
         break;
     }
     case PLAY: break;
@@ -709,7 +800,8 @@ static void menu_draw(void) {
     rect(207,514,546,2,.59f,.50f,.27f);
     glColor3f(.93f,.86f,.65f);
     const char *title=screen==HOME?"A CASA":screen==SETTINGS?"CONFIGURACOES":
-        screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":"MULTIPLAYER";
+        screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":
+        screen==ROUTE?(enemies.campaign.phase==ROUTE_FAILED?"EXPEDICAO ENCERRADA":"ESCOLHA O PROXIMO DESTINO"):"MULTIPLAYER";
     menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
     if(screen==HOME) {
         menu_button(320,325,320,"Jogo solo",1); menu_button(320,268,320,"Multiplayer",1);
@@ -732,6 +824,26 @@ static void menu_draw(void) {
         menu_button(320,142,320,lan.role?"Cancelar":"Voltar",1);
         glColor3f(.86f,.77f,.52f);
         menu_center(111,lan.role?lan.status:menu_status,GLUT_BITMAP_HELVETICA_12);
+    } else if(screen==ROUTE) {
+        const Campaign *c=&enemies.campaign;
+        char label[124];
+        if(c->phase==ROUTE_FAILED) {
+            menu_center(336,world.map==MAP_CITY?"Faltaram suprimentos para deixar a cidade.":"A equipe nao cacou os cinco cervos.",GLUT_BITMAP_HELVETICA_18);
+            if(lan.role!=LAN_GUEST) menu_button(320,149,320,"Reiniciar [T]",1);
+        } else {
+            int supplies=enemies.wave.number%10==5, a=0,b=0;
+            for(int j=0;j<LAN_PLAYERS;j++) { a+=(c->route_votes[0]>>j)&1; b+=(c->route_votes[1]>>j)&1; }
+            menu_center(396,supplies?"A comida e a agua estao acabando. Para onde vamos?":"Precisamos de abrigo. Qual local vamos ocupar?",GLUT_BITMAP_HELVETICA_18);
+            snprintf(label,sizeof label,"Tempo para votar: %ds   |   Votos: %d/%d",(int)ceilf(c->clock),a+b,enemies.wave.players);
+            menu_center(356,label,GLUT_BITMAP_HELVETICA_12);
+            snprintf(label,sizeof label,"[1] %s (%d votos)",supplies?"Vasculhar a cidade":"Casa abandonada",a);
+            menu_button(320,275,320,label,1);
+            menu_center(259,supplies?"15 comidas e 10 aguas | Pistola / Escopeta":"Sobreviva 5 ondas | Pistola / Escopeta / Armadilhas",GLUT_BITMAP_HELVETICA_12);
+            snprintf(label,sizeof label,"[2] %s (%d votos)",supplies?"Cacar na mata":"Tomar a base militar",b);
+            menu_button(320,203,320,label,1);
+            menu_center(187,supplies?"Cace 5 cervos | Pistola / M4A4 / AWP":"Apenas zumbis especiais | Todas as armas",GLUT_BITMAP_HELVETICA_12);
+        }
+        menu_button(320,95,320,"Sair da partida [Q]",1);
     } else if(screen==SHOP) {
         char label[80];
         snprintf(label,sizeof label,"Carteira: $%d   |   Preparacao: %d s",game.wallet,(int)ceilf(enemies.wave.rest));
@@ -742,11 +854,18 @@ static void menu_draw(void) {
             int owned=game.owned&(1<<j);
             if(owned) snprintf(label,sizeof label,"%s  |  %s",w->name,game.weapon==j?"Em uso":"Comprada");
             else snprintf(label,sizeof label,"%s  |  $%d",w->name,w->price);
-            menu_button(240,row,230,label,j && !owned && game.wallet>=w->price);
+            int allowed=world_weapon_allowed(&world,j);
+            if(!allowed) snprintf(label,sizeof label,"%s | Indisponivel",w->name);
+            menu_button(240,row,230,label,allowed && j && !owned && game.wallet>=w->price);
             snprintf(label,sizeof label,"Municao %d  |  $%d",w->pack,w->ammo_price);
-            menu_button(480,row,238,label,owned && game.wallet>=w->ammo_price);
+            menu_button(480,row,238,label,allowed && owned && game.wallet>=w->ammo_price);
         }
-        menu_button(320,110,320,"Voltar [B]   |   Votar [V]",1);
+        if(world.map==MAP_MANSION) for(int j=0;j<TRAP_COUNT;j++) {
+            snprintf(label,sizeof label,"%s | $%d",trap_names[j],trap_prices[j]);
+            int installed=enemies.campaign.traps[j]>0;
+            menu_button(195+j*194.f,159,188,installed?"Instalada":label,!installed && game.wallet>=trap_prices[j]);
+        }
+        menu_button(320,110,320,enemies.wave.number%5==0?"Voltar [B]":"Voltar [B]   |   Votar [V]",1);
     } else if(screen==PAUSE) {
         menu_button(320,325,320,"Jogar",1);
         if(lan.role) menu_button(320,268,320,"Multiplayer",1);

@@ -15,13 +15,47 @@ int world_blocked(const World *w,float x,float z,float radius) {
     if(fabsf(x)+radius>MAP_EDGE || fabsf(z)+radius>MAP_EDGE) return 1;
     for(int i=0;i<w->box_count;i++) {
         const Box *b=&w->boxes[i];
-        if(b->solid && circle_box(x,z,radius,b->x-b->sx/2,b->x+b->sx/2,
+        if(b->solid==BOX_GROUND && circle_box(x,z,radius,b->x-b->sx/2,b->x+b->sx/2,
                                   b->z-b->sz/2,b->z+b->sz/2)) return 1;
     }
     for(int i=0;i<w->house_count;i++)
         if(door_blocked(&w->houses[i],w->houses[i].door,x,z,radius)) return 1;
     return 0;
 }
+int world_player_blocked(const World *w,float x,float y,float z,float radius) {
+    if(w->map!=MAP_MANSION) return world_blocked(w,x,z,radius);
+    if(fabsf(x)+radius>MAP_EDGE || fabsf(z)+radius>MAP_EDGE) return 1;
+    float feet=y-EYE_HEIGHT;
+    for(int i=0;i<w->box_count;i++) {
+        const Box *b=&w->boxes[i];
+        if(!b->solid || b->y-b->sy/2>y+.08f) continue;
+        float top=b->y+b->sy/2;
+        float distance=b->solid==BOX_PLATFORM?.01f:radius;
+        if(top<=feet+(b->solid==BOX_PLATFORM?.27f:.045f)) continue;
+        if(circle_box(x,z,distance,b->x-b->sx/2,b->x+b->sx/2,b->z-b->sz/2,b->z+b->sz/2)) return 1;
+    }
+    if(feet<2.4f && door_blocked(&w->houses[0],w->houses[0].door,x,z,radius)) return 1;
+    return 0;
+}
+
+int world_weapon_allowed(const World *w,int weapon) {
+    if(weapon<PISTOL || weapon>=WEAPONS) return 0;
+    if(w->map==MAP_CITY || w->map==MAP_MANSION) return weapon==PISTOL || weapon==SHOTGUN;
+    if(w->map==MAP_FOREST) return weapon!=SHOTGUN;
+    return 1;
+}
+
+static float mansion_floor(const World *w,float x,float z,float max_height) {
+    float floor=0;
+    for(int i=0;i<w->box_count;i++) {
+        const Box *b=&w->boxes[i];
+        float top=b->y+b->sy/2;
+        if(b->solid==BOX_PLATFORM && top<=max_height && top>floor &&
+           fabsf(x-b->x)<=b->sx/2 && fabsf(z-b->z)<=b->sz/2) floor=top;
+    }
+    return floor;
+}
+
 const WeaponSpec weapons[WEAPONS]={
     {"Pistola",0,25,36,12,.23f,1.6f},
     {"Escopeta",250,40,16,6,.85f,2.2f},
@@ -84,11 +118,21 @@ void game_move(Game *g,const World *w,float dt,float forward,float side,int jump
     float dx=(cosf(yaw)*forward-sinf(yaw)*side)*5.0f*dt;
     float dz=(sinf(yaw)*forward+cosf(yaw)*side)*5.0f*dt;
     /* Eixos independentes permitem deslizar junto as paredes. */
-    if(!world_blocked(w,g->x+dx,g->z,PLAYER_RADIUS)) g->x+=dx;
-    if(!world_blocked(w,g->x,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
+    if(!world_player_blocked(w,g->x+dx,g->y,g->z,PLAYER_RADIUS)) g->x+=dx;
+    if(!world_player_blocked(w,g->x,g->y,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
     if(len>0 && g->grounded) g->bob+=9*dt;
     if(jump && g->grounded) { g->vy=5; g->grounded=0; }
+    float previous=g->y;
     g->vy-=15*dt; g->y+=g->vy*dt;
+    if(w->map==MAP_MANSION) {
+        if(g->vy>0 && world_player_blocked(w,g->x,g->y,g->z,PLAYER_RADIUS)) {
+            g->y=previous; g->vy=0;
+        }
+        float floor=mansion_floor(w,g->x,g->z,previous-EYE_HEIGHT+(g->grounded?.27f:.01f));
+        if(g->y<=floor+EYE_HEIGHT) { g->y=floor+EYE_HEIGHT; g->vy=0; g->grounded=1; }
+        else g->grounded=0;
+        return;
+    }
     /* Teto e verga: salto nao atravessa cobertura nem o topo da porta. */
     for(int i=0;i<w->house_count;i++) {
         const House *h=&w->houses[i]; float ceiling=100;
@@ -119,7 +163,7 @@ void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
     /* Uma caixa de 24 balas em cada casa, coletada por proximidade. */
     for(int i=0;i<w->house_count;i++) {
         House *h=&w->houses[i]; float dx2=g->x-h->x,dz2=g->z-(h->z-1.1f);
-        if(!g->ammo_taken[i] && dx2*dx2+dz2*dz2<.75f*.75f) {
+        if(!g->ammo_taken[i] && g->y<EYE_HEIGHT+.5f && dx2*dx2+dz2*dz2<.75f*.75f) {
             g->ammo_taken[i]=1;
             if(g->weapon==PISTOL) g->reserve+=24; else g->stock[PISTOL]+=24;
         }

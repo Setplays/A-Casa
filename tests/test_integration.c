@@ -139,6 +139,23 @@ int main(int argc,char **argv) {
     display(); assert(glGetError()==GL_NO_ERROR);
     game.frenzy=1; game.frenzy_age=.5f; game.episodes=1;
     display(); assert(glGetError()==GL_NO_ERROR);
+    enemies.campaign=(Campaign){.phase=ROUTE_VOTE,.clock=30}; enemies.wave.number=5;
+    screen=ROUTE; menu_key('2');
+    assert(local_input.actions&LAN_ROUTE_B);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    enemies.campaign=(Campaign){.deer_alive=1,.deer_x=1,.deer_z=4};
+    screen=PLAY;
+    for(int map=MAP_CITY;map<MAP_COUNT;map++) {
+        world_load(&world,(MapId)map);
+        display(); assert(glGetError()==GL_NO_ERROR);
+    }
+    world_load(&world,MAP_MANSION); enemies.wave.number=11; enemies.wave.rest=30;
+    game.wallet=200; game.infected=game.frenzy=0;
+    screen=SHOP; menu_click(width*277/960,height*421/600);
+    assert(local_input.buy==2*WEAPONS+1);
+    simulation_step(1.0f/120);
+    assert(enemies.campaign.traps[0]>0 && game.wallet==100);
+    display(); assert(glGetError()==GL_NO_ERROR);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;
