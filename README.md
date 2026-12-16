@@ -70,7 +70,7 @@ Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável fo
 
 Execute o comando correspondente a cada computador. A conexão usa IPv4 e TCP na porta **27840**. Se o Firewall do Windows solicitar acesso no anfitrião, permita na rede privada. Use apenas uma LAN confiável. O modo usa conexão direta, sem senha, matchmaking ou serviço pela internet.
 
-O HUD mostra a ocupação da sala e o seu número de jogador. Os companheiros têm cores diferentes. Todos compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. A horda persegue um jogador de cada vez, e a fuga do agarrão continua sendo feita com **E**. Durante o QTE, a horda aguarda o desfecho, mas os parceiros podem agir. O anfitrião pode reiniciar a partida para todos com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
+O HUD mostra a ocupação da sala e o seu número de jogador. Os companheiros têm cores diferentes. Todos compartilham o mapa, as portas, os zumbis, as caixas de munição e o contador de abates. Cada um tem sua própria arma, vida e QTE. Os zumbis continuam a se mover e atacar durante o QTE. Até cinco podem agarrar a mesma pessoa. Os companheiros veem a arma equipada, os passos, a corrida em surto, o recuo e a recarga. Tiros de outros jogadores causam dano durante o surto. O anfitrião pode reiniciar a partida para todos com **T**. **Esc** abre o menu sem pausar a partida LAN. O comando sem argumentos abre o menu inicial.
 
 Para reduzir as travadas em conexões como o Radmin, o convidado aplica o próprio movimento imediatamente e ajusta a posição conforme as confirmações do anfitrião. Os movimentos dos companheiros e zumbis são suavizados entre atualizações. O HUD indica quando o fluxo de atualizações atrasa. Disparos, acertos, compras e interações ainda dependem da confirmação do anfitrião. Todos precisam usar a mesma compilação.
 
@@ -95,7 +95,7 @@ O mapa novo começa com 30 segundos de preparação. Na cidade e na mata, se o o
 
 A casa abandonada tem escada funcional, móveis e janelas nos dois andares. Na preparação, abra a loja com **B** e compre a escopeta de fio ($100), a armadilha de urso ($75) ou os machados de queda ($125). A compra instala a armadilha em um ponto marcado da casa. Ela dispara contra zumbis próximos e se rearma após alguns segundos.
 
-Caminhe sobre o dinheiro para coletá-lo. Vacinas são recolhidas por jogadores infectados e aplicadas imediatamente. Enquanto alguém estiver infectado, a morte de qualquer zumbi especial tem 10% de chance de soltar uma vacina. O primeiro surto começa após cerca de 22 segundos, e os seguintes após 27 segundos. Pressione **E** 9 vezes no primeiro surto e mais três vezes a cada surto posterior. Nos dois segundos antes do surto, o personagem baixa a cabeça e leva as duas mãos às têmporas. Durante o surto, ele guarda a arma e corre de mãos vazias como um Viral. Quando agarra um companheiro, a vítima pode apertar **E** repetidamente para escapar com um soco e um empurrão. Se falhar, a mordida transmite a infecção e a solta. O captor ainda pode encerrar o próprio surto com **E**, o que também libera a vítima.
+Caminhe sobre o dinheiro para coletá-lo. Cada zumbi abatido tem 1% de chance de soltar 12 balas de pistola. Vacinas são recolhidas por jogadores infectados e aplicadas imediatamente. Enquanto alguém estiver infectado, a morte de qualquer zumbi especial tem 10% de chance de soltar uma vacina. O primeiro surto começa após cerca de 22 segundos, e os seguintes após 27 segundos. Pressione **E** 9 vezes no primeiro surto e mais três vezes a cada surto posterior. Nos dois segundos antes do surto, o personagem baixa a cabeça e leva as duas mãos às têmporas. Durante o surto, ele guarda a arma e corre de mãos vazias como um Viral. Quando agarra um companheiro, a vítima pode apertar **E** repetidamente para escapar com um soco e um empurrão. Se falhar, a mordida transmite a infecção e a solta. O captor ainda pode encerrar o próprio surto com **E**, o que também libera a vítima.
 
 | Zumbi | Dinheiro | Comportamento |
 |---|---:|---|
@@ -125,7 +125,7 @@ Após uma aproximação de 0,45 s, começa o desafio:
 - Segurar E não conta como vários apertos. Pressões durante a aproximação ainda não somam esforço.
 - Durante a luta, movimento, mouse, pulo, arma, recarga e interação com portas ficam bloqueados. E é reservado ao desafio.
 - No modo solo, Esc pausa a luta e o cronômetro. Para continuar, pressione Esc ou selecione Jogar no menu.
-- Outros zumbis e novos spawns aguardam o desfecho do encontro, evitando agarrões simultâneos.
+- A horda continua ativa. Cada zumbi adicional que agarra a vítima acrescenta quatro toques, até 28 com cinco captores. Um Musculoso ou Gosmento sozinho continua exigindo a intervenção de um parceiro.
 
 **Sucesso:** o jogador dá um soco, estende os braços e empurra o zumbi. O empurrão respeita paredes e outros inimigos; ele pode parar antes de percorrer toda a distância se houver obstáculo. O zumbi fica brevemente atordoado, e há uma proteção de 4 s contra um novo agarrão. Rastejantes voltam a rastejar. O soco serve para abrir espaço; a regra de três tiros no corpo continua contando apenas os disparos.
 

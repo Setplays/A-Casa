@@ -37,7 +37,11 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
             if(z->kind==SLIME) { r=.07f; g=.09f; b=.10f; }
             if(z->kind==INFECTIOUS) { r*=.55f; g=fminf(1,g*1.65f); b*=.6f; }
             if(z->flash>0) { r=.85f; g=.53f; b=.24f; }
-            box(p->x,p->y,p->z,p->sx,p->sy,p->sz,r,g,b);
+            glPushMatrix();
+            glTranslatef(p->x,p->y,p->z);
+            glRotatef(p->angle,1,0,0);
+            box(0,0,0,p->sx,p->sy,p->sz,r,g,b);
+            glPopMatrix();
         }
         /* Olhos, boca e manchas no tecido permanecem dentro das hitboxes. */
         if(pose.lean>45) {
@@ -81,6 +85,11 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
         if(drop->cash) {
             box(drop->x,.12f,drop->z,.34f,.16f,.25f,.22f,.53f,.22f);
             box(drop->x,.21f,drop->z,.08f,.025f,.25f,.79f,.71f,.49f);
+        }
+        if(drop->ammo) {
+            box(drop->x-.26f,.135f,drop->z,.30f,.21f,.27f,.34f,.27f,.16f);
+            for(int j=0;j<3;j++)
+                box(drop->x-.35f+j*.085f,.25f,drop->z,.048f,.08f,.16f,.83f,.64f,.29f);
         }
         if(drop->vaccine) {
             box(drop->x+.23f,.19f,drop->z,.13f,.32f,.13f,.25f,.83f,.80f);

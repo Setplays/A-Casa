@@ -180,33 +180,12 @@ static void rect(float x,float y,float w,float h,float r,float g,float b) {
 static void text(float x,float y,const char *s) {
     glRasterPos2f(x,y); while(*s) glutBitmapCharacter(GLUT_BITMAP_8_BY_13,*s++);
 }
-static void hud(const Game *view) {
+static void hud(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,width,0,height);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
     int unarmed=game.frenzy || infection_warning(&game);
     if(!grapple_busy(&enemies) && !unarmed) {
-    float scale=height/720.0f,bx=width/2+sinf(view->bob)*10*scale;
-    float drop=game.reloading?sinf((1-game.reload_left/weapons[game.weapon].reload)*PI)*110:0;
-    float by=40+(fabsf(cosf(view->bob))*6+(game.flash_left>0?12:0)-drop)*scale;
-    glPushMatrix(); glTranslatef(bx,by,0); glScalef(scale,scale,1);
-    rect(-27,0,54,110,.16f,.15f,.14f); rect(-60,70,120,112,.25f,.26f,.28f);
-    rect(-50,80,100,99,.46f,.48f,.49f); rect(-32,153,64,70,.24f,.25f,.27f);
-    rect(-23,160,46,60,.38f,.4f,.42f); rect(-9,220,18,16,.1f,.1f,.1f);
-    if(game.weapon==SHOTGUN) {
-        rect(-31,174,62,76,.38f,.23f,.15f); rect(-19,246,38,24,.21f,.22f,.23f);
-    } else if(game.weapon==RIFLE) {
-        rect(-41,150,82,69,.17f,.24f,.20f); rect(-15,218,30,56,.19f,.24f,.22f);
-    } else if(game.weapon==SNIPER) {
-        rect(-38,164,76,48,.24f,.31f,.21f); rect(-13,218,26,66,.10f,.14f,.13f);
-        rect(-27,196,54,40,.08f,.10f,.09f); rect(-15,204,30,20,.22f,.34f,.36f);
-    }
-    for(int i=0;i<4;i++) rect(-48,95+i*13,14,4,.2f,.21f,.22f);
-    if(game.flash_left>0) {
-        glBegin(GL_TRIANGLES); glColor3f(1,.8f,.12f);
-        glVertex2f(0,294); glVertex2f(-40,230); glVertex2f(40,230); glEnd();
-    }
-    glPopMatrix();
     rect(width/2-9,height/2-1,6,2,.9f,.9f,.75f); rect(width/2+3,height/2-1,6,2,.9f,.9f,.75f);
     rect(width/2-1,height/2+3,2,6,.9f,.9f,.75f); rect(width/2-1,height/2-9,2,6,.9f,.9f,.75f);
     }
@@ -339,6 +318,103 @@ static void hud(const Game *view) {
     glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
 }
+static void weapon_barrel(float y,float z,float radius,float length,float shade) {
+    glPushMatrix();
+    glTranslatef(0,y,z);
+    glColor3f(shade,shade+.018f,shade+.027f);
+    glutSolidCylinder(radius,length,10,1);
+    glPopMatrix();
+}
+
+/* Todos os modelos usam o punho como origem e apontam para +Z. */
+static void draw_weapon_model(int weapon,float kick,float reload) {
+    const float steel=.19f, dark=.095f;
+    float muzzle;
+    cube(0,-.075f,.01f,.12f,.22f,.13f,.18f,.19f,.19f);
+    cube(0,-.025f,.16f,.095f,.041f,.17f,dark,dark,dark);
+    switch(weapon) {
+    case PISTOL:
+        cube(0,.078f,.14f-kick*.026f,.14f,.129f,.36f,steel,.225f,.26f);
+        cube(0,.018f,.13f,.125f,.054f,.34f,dark,.10f,.105f);
+        cube(0,.154f,.04f,.065f,.023f,.034f,.08f,.09f,.10f);
+        cube(0,.153f,.29f,.032f,.028f,.026f,.83f,.80f,.62f);
+        weapon_barrel(.071f,.29f,.039f,.055f,.11f);
+        for(int j=0;j<4;j++) cube(.073f,.082f,.005f+j*.027f,.007f,.084f,.011f,.11f,.13f,.15f);
+        muzzle=.35f;
+        break;
+    case SHOTGUN:
+        cube(0,.047f,.12f,.15f,.146f,.31f,.26f,.26f,.27f);
+        cube(0,-.01f,-.20f,.145f,.19f,.37f,.47f,.31f,.16f);
+        weapon_barrel(.083f,.23f,.046f,.74f,.14f);
+        weapon_barrel(-.007f,.28f,.033f,.55f,.11f);
+        cube(0,-.005f,.48f-kick*.09f-reload*.11f,.137f,.126f,.29f,.46f,.27f,.13f);
+        for(int j=0;j<6;j++) cube(0,.058f,.37f+j*.037f-kick*.09f-reload*.11f,.14f,.015f,.016f,.26f,.17f,.10f);
+        cube(0,.132f,.928f,.022f,.033f,.025f,.81f,.71f,.40f);
+        muzzle=.98f;
+        break;
+    case RIFLE:
+        cube(0,.070f,.18f,.15f,.17f,.46f,.19f,.22f,.18f);
+        cube(0,.014f,-.23f,.14f,.19f,.32f,.14f,.17f,.15f);
+        cube(0,.043f,.50f,.155f,.135f,.30f,.23f,.26f,.21f);
+        cube(0,-.04f-reload*.13f,.24f,.105f,.22f,.15f,.12f,.13f,.13f);
+        cube(0,-.16f-reload*.13f,.22f,.105f,.095f,.14f,.11f,.12f,.12f);
+        for(int j=0;j<6;j++) cube(0,.116f,.345f+j*.054f,.166f,.02f,.023f,.11f,.13f,.12f);
+        weapon_barrel(.073f,.64f,.031f,.27f,.12f);
+        weapon_barrel(.073f,.86f,.044f,.07f,.14f);
+        cube(0,.19f,.12f,.09f,.079f,.085f,.12f,.13f,.12f);
+        cube(0,.157f,.71f,.069f,.10f,.032f,.11f,.12f,.11f);
+        muzzle=.94f;
+        break;
+    default:
+        cube(0,.04f,.14f,.175f,.16f,.49f,.26f,.30f,.25f);
+        cube(0,-.02f,-.24f,.135f,.18f,.38f,.30f,.34f,.26f);
+        cube(0,.024f,.48f,.148f,.10f,.31f,.33f,.37f,.27f);
+        cube(0,-.08f-reload*.08f,.22f,.106f,.16f,.13f,.15f,.17f,.15f);
+        weapon_barrel(.092f,.43f,.033f,.68f,.14f);
+        weapon_barrel(.092f,1.06f,.055f,.09f,.12f);
+        cube(0,.15f,.20f,.11f,.088f,.23f,.11f,.13f,.13f);
+        weapon_barrel(.22f,.035f,.057f,.39f,.10f);
+        weapon_barrel(.22f,.34f,.077f,.135f,.12f);
+        weapon_barrel(.22f,.474f,.059f,.008f,.27f);
+        cube(.114f,.091f,.13f-reload*.11f,.12f,.034f,.048f,.34f,.37f,.40f);
+        muzzle=1.16f;
+        break;
+    }
+    if(kick>0) {
+        glPushMatrix();
+        glTranslatef(0,.079f,muzzle+.069f);
+        glScalef(.07f+kick*.065f,.079f+kick*.062f,.10f+kick*.18f);
+        glColor3f(1,.70f,.13f); glutSolidOctahedron();
+        glPopMatrix();
+    }
+}
+
+static float weapon_reload_pose(const Game *g) {
+    if(!g->reloading) return 0;
+    float fraction=clampf(g->reload_left/weapons[g->weapon].reload,0,1);
+    return sinf(fraction*PI);
+}
+
+static void draw_first_person_weapon(const Game *g) {
+    float kick=clampf(g->flash_left/.09f,0,1);
+    float reload=weapon_reload_pose(g);
+    glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity();
+    gluPerspective(62,(float)width/height,.035,4);
+    glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
+    glClear(GL_DEPTH_BUFFER_BIT); glEnable(GL_DEPTH_TEST); glDisable(GL_FOG);
+    glTranslatef(.19f+sinf(g->bob)*.022f*g->motion,-.27f-reload*.14f,-.65f+kick*.062f);
+    glRotatef(180,0,1,0);
+    glRotatef(-kick*8-reload*23,1,0,0);
+    glRotatef(reload*22,0,0,1);
+    glScalef(.65f,.65f,.65f);
+    draw_weapon_model(g->weapon,kick,reload);
+    cube(-.015f,-.117f,.013f,.17f,.15f,.15f,.69f,.50f,.34f);
+    float reach=g->weapon==PISTOL?.15f:.37f;
+    cube(.09f,-.044f-reload*.09f,reach,.12f,.085f,.17f,.71f,.52f,.36f);
+    cube(-.10f,-.226f,-.11f,.16f,.19f,.39f,.24f,.30f,.28f);
+    glEnable(GL_FOG); glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+}
+
 static void draw_teammate(int slot,const Game *view) {
     static const float colors[LAN_PLAYERS][3]={
         {.10f,.43f,.72f}, {.71f,.34f,.16f}, {.26f,.60f,.26f}, {.54f,.32f,.65f}
@@ -369,10 +445,13 @@ static void draw_teammate(int slot,const Game *view) {
     glPushMatrix();
     glTranslatef(pose_net.x,pose_net.y-EYE_HEIGHT,pose_net.z);
     glRotatef(90-pose_net.yaw,0,1,0);
+    float stride=sinf(pose_net.phase)*pose_net.motion;
     float pose=infection_warning(g)?infection_warning_pose(g):0;
     int unarmed=g->frenzy || infection_warning(g);
     int holding=g->frenzy && lan_grabbed_player(&lan,slot)>=0;
     float head_y=1.73f-.12f*pose, head_z=.18f*pose;
+    float kick=clampf(g->flash_left/.09f,0,1);
+    float reload=weapon_reload_pose(g);
     cube(0,1.25f,0,.62f,.65f,.35f,color[0],color[1],color[2]);
     cube(0,1.29f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
     cube(0,1.09f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
@@ -383,12 +462,22 @@ static void draw_teammate(int slot,const Game *view) {
             cube(side*.33f,1.48f,.19f,.14f,.30f,.16f,.29f,.43f,.55f);
             cube(side*.23f,head_y,.17f,.12f,.16f,.14f,.76f,.58f,.42f);
         } else {
-            float swing=g->frenzy&&!holding?sinf(g->bob+side*PI/2)*.13f:0;
+            float swing=g->frenzy&&!holding?stride*side*.31f:kick*.045f;
+            if(!unarmed) swing-=reload*.12f;
             float reach=holding?.19f:0;
             cube(side*.30f,1.23f+swing,.23f+reach,.14f,.14f,.34f,.29f,.43f,.55f);
             cube(side*.28f,1.24f+swing,.43f+reach,.12f,.13f,.12f,.76f,.58f,.42f);
         }
-        cube(side*.16f,.12f,.05f,.25f,.23f,.36f,.12f,.15f,.15f);
+        glPushMatrix();
+        glTranslatef(side*.16f,.91f,0);
+        float leg=stride*side*(g->frenzy?58:34);
+        glRotatef(leg,1,0,0);
+        cube(0,-.20f,0,.23f,.43f,.27f,.15f,.22f,.28f);
+        glTranslatef(0,-.41f,0);
+        glRotatef(fmaxf(0,-leg)*.65f,1,0,0);
+        cube(0,-.18f,0,.20f,.37f,.23f,.13f,.20f,.25f);
+        cube(0,-.40f,.057f,.24f,.14f,.34f,.12f,.15f,.15f);
+        glPopMatrix();
     }
     glPushMatrix();
     glTranslatef(0,head_y,head_z); glRotatef(36*pose,1,0,0);
@@ -397,11 +486,12 @@ static void draw_teammate(int slot,const Game *view) {
     cube(0,.09f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
     if(g->infected) cube(0,.01f,.185f,.32f,.10f,.025f,.45f,.60f,.22f);
     glPopMatrix();
-    cube(-.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
-    cube(.16f,.55f,0,.23f,.84f,.28f,.14f,.20f,.25f);
-    if(!unarmed) {
-        cube(.12f,1.36f,.35f,.35f,.15f,.53f,.23f,.25f,.28f);
-        if(g->flash_left>0) cube(.12f,1.36f,.67f,.18f,.18f,.16f,1,.72f,.18f);
+    if(!unarmed && member->player.grab.state==GRAB_NONE) {
+        glPushMatrix();
+        glTranslatef(.27f,1.29f-reload*.12f,.43f-kick*.078f);
+        glRotatef(-g->pitch-kick*7+reload*24,1,0,0);
+        draw_weapon_model(g->weapon,kick,reload);
+        glPopMatrix();
     }
     glPopMatrix();
 }
@@ -428,7 +518,8 @@ static void display(void) {
         if(grapple_busy(&enemies)) draw_grapple_hands(&enemies,(float)width/height);
         else if(enemies.health>0 && (game.frenzy || infection_warning(&game)))
             draw_infection_hands(&game,(float)width/height,lan_grabbed_player(&lan,lan.slot)>=0);
-        hud(&camera);
+        else if(enemies.health>0) draw_first_person_weapon(&camera);
+        hud();
     }
     if(screen!=PLAY) menu_draw();
     glutSwapBuffers();
@@ -458,6 +549,7 @@ static void simulation_step(float step) {
     float old_doors[MAX_HOUSES];
     for(int j=0;j<world.house_count;j++) old_doors[j]=world.houses[j].door;
     int held=grapple_busy(&enemies);
+    if(enemies.health>0) loot_collect(&enemies,&game);
     game_update(&game,&world,step,held?0:(float)(keys['w']-keys['s']),
                 held?0:(float)(keys['d']-keys['a']),held?0:keys[' ']);
     keys[' ']=0;

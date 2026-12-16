@@ -117,10 +117,14 @@ void game_move(Game *g,const World *w,float dt,float forward,float side,int jump
     if(len>1) { forward/=len; side/=len; }
     float dx=(cosf(yaw)*forward-sinf(yaw)*side)*5.0f*dt;
     float dz=(sinf(yaw)*forward+cosf(yaw)*side)*5.0f*dt;
+    float previous_x=g->x,previous_z=g->z;
     /* Eixos independentes permitem deslizar junto as paredes. */
     if(!world_player_blocked(w,g->x+dx,g->y,g->z,PLAYER_RADIUS)) g->x+=dx;
     if(!world_player_blocked(w,g->x,g->y,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
-    if(len>0 && g->grounded) g->bob+=9*dt;
+    float travel=hypotf(g->x-previous_x,g->z-previous_z);
+    float intensity=g->grounded?clampf(travel/(5*fmaxf(dt,.0001f)),0,1):0;
+    g->motion+=(intensity-g->motion)*fminf(1,dt*14);
+    if(g->grounded) g->bob+=travel*(g->frenzy?3.05f:1.9f);
     if(jump && g->grounded) { g->vy=5; g->grounded=0; }
     float previous=g->y;
     g->vy-=15*dt; g->y+=g->vy*dt;

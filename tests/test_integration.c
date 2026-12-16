@@ -156,6 +156,19 @@ int main(int argc,char **argv) {
     simulation_step(1.0f/120);
     assert(enemies.campaign.traps[0]>0 && game.wallet==100);
     display(); assert(glGetError()==GL_NO_ERROR);
+    screen=PLAY; game_init(&game);
+    lan.ready=1; lan.slot=0;
+    lan.members[1]=(LanMember){.active=1,.game=game,.player={.health=100}};
+    lan.members[1].game.x=1.4f; lan.members[1].game.z=5;
+    lan.members[1].game.motion=.9f; lan.members[1].game.bob=1;
+    for(int weapon=PISTOL;weapon<WEAPONS;weapon++) {
+        game.weapon=lan.members[1].game.weapon=weapon;
+        game.flash_left=lan.members[1].game.flash_left=.06f;
+        game.reloading=1; game.reload_left=weapons[weapon].reload*.6f;
+        display(); assert(glGetError()==GL_NO_ERROR);
+    }
+    lan.members[1].game.frenzy=1;
+    display(); assert(glGetError()==GL_NO_ERROR);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;

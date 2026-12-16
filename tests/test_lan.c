@@ -254,6 +254,46 @@ static void test_route(void) {
     assert(eb.campaign.food==1 && eb.campaign.collected==1);
 }
 
+static void test_parallel_grabs(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    ea.wave.enabled=ea.spawning=0;
+    a.x=6; a.z=8;
+    host.members[1].game.x=14; host.members[1].game.z=6;
+    ea.zombies[0]=(Zombie){.state=Z_WALKING,.x=6,.z=7};
+    ea.zombies[1]=(Zombie){.state=Z_WALKING,.x=14,.z=5};
+    ea.zombies[2]=(Zombie){.state=Z_WALKING,.x=6,.z=9};
+    tick(75);
+    assert(ea.grab.state==GRAB_MASH && eb.grab.state==GRAB_MASH);
+    assert(grapple_count(&ea.grab)==2 && grapple_count(&guest.members[0].player.grab)==2);
+    assert(eb.grab.owner==1 && grapple_taps_needed(&ea.grab)==16);
+}
+
+static void test_frenzy_damage(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    ea.wave.enabled=ea.spawning=0;
+    a.x=0; a.z=12;
+    host.members[1].game.x=0; host.members[1].game.z=8;
+    host.members[1].player.grab.cooldown=4;
+    keys.yaw=-90;
+    keys.actions=LAN_FIRE; tick(1); keys.actions=0; tick(35);
+    assert(eb.health==100 && a.magazine==11);
+
+    host.members[1].game.infected=1;
+    host.members[1].game.frenzy=1;
+    host.members[1].game.z=8;
+    wa.boxes[wa.box_count++]=(Box){.x=0,.y=1,.z=10,.sx=3,.sy=2.2f,.sz=.12f,.solid=1};
+    keys.actions=LAN_FIRE; tick(1); keys.actions=0; tick(34);
+    assert(eb.health==100 && a.magazine==10);
+    wa.box_count--;
+
+    for(int i=0;i<4;i++) {
+        host.members[1].game.x=0; host.members[1].game.z=8;
+        keys.actions=LAN_FIRE; tick(1); keys.actions=0; tick(31);
+        assert(eb.health==(i==3?0:70-30*i));
+    }
+    assert(!b.frenzy && b.infected);
+}
+
 int main(void) {
     game_init(&a); game_init(&b);
     world_init(&wa); world_init(&wb);
@@ -318,6 +358,8 @@ int main(void) {
     test_four_players();
     test_delayed_network();
     test_route();
+    test_parallel_grabs();
+    test_frenzy_damage();
     lan_close(&guest); lan_close(&host);
     puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");
 }

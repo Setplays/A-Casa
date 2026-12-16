@@ -20,13 +20,37 @@ static void start_grapple(Grapple *q,const Game *g,float dx,float dz,float dista
         .away_x=dx/distance,.away_z=dz/distance};
 }
 
+static unsigned holder_mask(const Grapple *grab) {
+    if(grab->holders) return grab->holders;
+    return grab->owner>=0 && grab->owner<MAX_ZOMBIES?1u<<grab->owner:0;
+}
+
+int grapple_count(const Grapple *grab) {
+    int count=0;
+    for(unsigned bits=holder_mask(grab);bits;bits&=bits-1) count++;
+    return count;
+}
+
+int grapple_taps_needed(const Grapple *grab) {
+    int count=grapple_count(grab);
+    return QTE_TAPS+4*(count>1?count-1:0);
+}
+
 int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
-    if(grapple_busy(e)||e->grab.cooldown>0||e->health<=0||!g->grounded ||
-       index<0||index>=MAX_ZOMBIES) return 0;
+    return grapple_try_zombie(e,w,g,&e->grab,e->health,index);
+}
+
+int grapple_try_zombie(Enemies *e,const World *w,const Game *g,Grapple *q,int health,int index) {
+    int joining=q->state!=GRAB_NONE;
+    if(health<=0 || !g->grounded || index<0 || index>=MAX_ZOMBIES) return 0;
+    if(joining) {
+        if(q->attacker || q->state==GRAB_DEAD || (q->state!=GRAB_ENTER && q->state!=GRAB_MASH && q->state!=GRAB_PULL) ||
+           grapple_count(q)>=GRAB_CAPACITY) return 0;
+    } else if(q->cooldown>0) return 0;
     Zombie *z=&e->zombies[index];
-    if((z->state!=Z_WALKING&&z->state!=Z_CRAWLING)||z->attack_left>0) return 0;
+    if((z->state!=Z_WALKING&&z->state!=Z_CRAWLING)||z->attack_left>0||z->held) return 0;
     float dx=z->x-g->x,dz=z->z-g->z,dist=hypotf(dx,dz);
-    if(dist>(z->kind==SLIME?6.f:1.15f) || g->y>EYE_HEIGHT+.12f ||
+    if(dist>(z->kind==SLIME && !joining?6.f:1.15f) || g->y>EYE_HEIGHT+.12f ||
        !free_path(w,z->x,z->z,g->x,g->z,.06f)) return 0;
     /* Nunca inicia uma luta atraves da folha de uma porta ou outro objeto. */
     float o[]={g->x,g->y,g->z};
@@ -44,13 +68,16 @@ int grapple_try_start(Enemies *e,const World *w,const Game *g,int index) {
         z->x=nx; z->z=nz; dx=nx-g->x; dz=nz-g->z; dist=hypotf(dx,dz);
     }
     if(z->state==Z_CRAWLING) z->crippled=1;
-    Grapple *q=&e->grab;
-    start_grapple(q,g,dx,dz,dist,z->crippled||z->state==Z_CRAWLING?-8:3);
-    q->owner=index;
+    if(!joining) {
+        start_grapple(q,g,dx,dz,dist,z->crippled||z->state==Z_CRAWLING?-8:3);
+        q->owner=index;
+    }
+    q->holders=holder_mask(q)|(1u<<index);
+    if(joining) z->grab_pose=.22f;
     z->yaw=atan2f(-dx,-dz)*180/PI; z->dir_x=z->dir_z=0;
-    z->held=z->kind==SLIME?2:1;
+    z->held=z->kind==SLIME && !joining?2:1;
     z->severed=z->rescue_hits=0;
-    if(z->kind==SLIME) {
+    if(z->held==2) {
         q->state=GRAB_PULL;
         z->tether_x=g->x; z->tether_y=g->y-.45f; z->tether_z=g->z;
     }
@@ -127,10 +154,11 @@ void grapple_update_player(Enemies *e,const World *w,Game *victim,Game *attacker
 void grapple_input(Enemies *e,int down) {
     Grapple *q=&e->grab;
     if(down && !q->key_held && q->state==GRAB_MASH &&
-       (q->owner<0 || (e->zombies[q->owner].kind!=MUSCLE && e->zombies[q->owner].kind!=SLIME))) {
-        if(q->taps<QTE_TAPS) q->taps++;
+       (q->owner<0 || grapple_count(q)>1 || (e->zombies[q->owner].kind!=MUSCLE && e->zombies[q->owner].kind!=SLIME))) {
+        int needed=grapple_taps_needed(q);
+        if(q->taps<needed) q->taps++;
         q->pulse=.15f;
-        if(q->taps>=QTE_TAPS) { q->state=GRAB_PUNCH; q->age=0; }
+        if(q->taps>=needed) { q->state=GRAB_PUNCH; q->age=0; }
     }
     q->key_held=down!=0;
 }
@@ -144,11 +172,50 @@ static void push_zombie(Enemies *e,const World *w,Zombie *z,float dx,float dz) {
     }
     z->x=nx; z->z=nz;
 }
+static void release_zombie(Zombie *z,int stun) {
+    z->held=z->severed=0;
+    z->grab_pose=z->bite_pose=z->knock_pose=0;
+    z->attack_left=4;
+    if(stun && (z->state==Z_WALKING || z->state==Z_CRAWLING || z->state==Z_STUNNED)) {
+        z->state=Z_STUNNED;
+        z->age=0;
+    }
+}
+
+void grapple_release(Enemies *e,Grapple *q) {
+    if(!q->attacker && q->state!=GRAB_NONE && q->state!=GRAB_DEAD) {
+        unsigned mask=holder_mask(q);
+        for(int i=0;i<MAX_ZOMBIES;i++) if(mask&(1u<<i))
+            release_zombie(&e->zombies[i],0);
+    }
+    grapple_cancel_player(q);
+}
+
+static void prune_secondary(Enemies *e,const World *w,const Game *g,Grapple *q,float dt) {
+    for(int i=0;i<MAX_ZOMBIES;i++) if(i!=q->owner && (q->holders&(1u<<i))) {
+        Zombie *z=&e->zombies[i];
+        if(z->state==Z_DEAD || z->state==Z_UNUSED || z->severed) {
+            release_zombie(z,0);
+            q->holders&=~(1u<<i);
+            continue;
+        }
+        if(q->state==GRAB_PUSH) {
+            float dx=z->x-g->x,dz=z->z-g->z,distance=fmaxf(.1f,hypotf(dx,dz));
+            z->grab_pose=fmaxf(0,z->grab_pose-2*dt);
+            z->knock_pose=sinf(clampf(q->age/GRAB_PUSH_SECONDS,0,1)*PI);
+            push_zombie(e,w,z,dx/distance*2.2f*dt,dz/distance*2.2f*dt);
+        } else if(q->state!=GRAB_FALL) {
+            z->grab_pose=fminf(1,z->grab_pose+3*dt);
+        } else z->grab_pose=fmaxf(0,z->grab_pose-3*dt);
+    }
+}
+
 void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
     dt=clampf(dt,0,.02f); Grapple *q=&e->grab;
     q->cooldown=fmaxf(0,q->cooldown-dt); q->pulse=fmaxf(0,q->pulse-dt);
     if(!grapple_animating(e)||q->attacker) return;
     if(q->owner<0||q->owner>=MAX_ZOMBIES) { q->state=GRAB_NONE; return; }
+    prune_secondary(e,w,g,q,dt);
     Zombie *z=&e->zombies[q->owner];
     if((q->state!=GRAB_FALL && e->health>0 && z->severed) ||
        ((q->state<=GRAB_BITE || q->state==GRAB_PULL) && e->health>0 && (z->state==Z_UNUSED||z->state==Z_DEAD))) {
@@ -156,8 +223,16 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
             push_zombie(e,w,z,q->away_x*.65f,q->away_z*.65f);
             z->stun=3; z->knock_pose=1;
         }
-        z->held=z->severed=0; z->attack_left=4;
-        z->grab_pose=z->bite_pose=z->knock_pose=0; q->state=GRAB_NONE; q->owner=-1; q->key_held=0; q->cooldown=1; return;
+        release_zombie(z,0);
+        q->holders&=~(1u<<q->owner);
+        for(int i=0;i<MAX_ZOMBIES;i++) if(q->holders&(1u<<i)) {
+            q->owner=i;
+            q->state=GRAB_MASH;
+            q->age=fminf(q->age,QTE_SECONDS-1);
+            return;
+        }
+        grapple_cancel_player(q); q->cooldown=1;
+        return;
     }
     z->flash=fmaxf(0,z->flash-dt);
     q->age+=dt;
@@ -192,10 +267,10 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
         z->grab_pose=1-smooth(t); z->knock_pose=sinf(t*PI);
         push_zombie(e,w,z,q->away_x*3.2f*dt,q->away_z*3.2f*dt);
         if(q->age>=GRAB_PUSH_SECONDS) {
-            z->grab_pose=z->bite_pose=z->knock_pose=0;
-            z->state=Z_STUNNED; z->age=0; z->attack_left=4;
-            z->held=0; q->state=GRAB_NONE; q->owner=-1; q->cooldown=4;
-            q->key_held=0; g->yaw=q->target_yaw; g->pitch=q->target_pitch;
+            unsigned mask=holder_mask(q);
+            for(int i=0;i<MAX_ZOMBIES;i++) if(mask&(1u<<i)) release_zombie(&e->zombies[i],1);
+            g->yaw=q->target_yaw; g->pitch=q->target_pitch;
+            grapple_cancel_player(q);
         }
     } else if(q->state==GRAB_BITE) {
         z->grab_pose=1; z->bite_pose=smooth(q->age/(GRAB_BITE_SECONDS*.6f));
@@ -208,7 +283,9 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
         q->blood=fminf(1,.7f+q->age*.3f);
         if(q->age>=GRAB_FALL_SECONDS) {
             q->state=GRAB_DEAD; q->age=0; e->health=0; z->grab_pose=z->bite_pose=0;
-            z->knock_pose=0; z->held=z->severed=0;
+            unsigned mask=holder_mask(q);
+            for(int i=0;i<MAX_ZOMBIES;i++) if(mask&(1u<<i)) release_zombie(&e->zombies[i],0);
+            q->holders=0; q->owner=-1;
         }
     }
 }

@@ -15,7 +15,7 @@
 typedef enum { Z_UNUSED, Z_RISING, Z_WALKING, Z_FALLING, Z_CRAWLING, Z_STUNNED, Z_DEAD } ZombieState;
 typedef enum { HIT_NONE, HIT_HEAD, HIT_BODY, HIT_LEG, HIT_OTHER_LEG } HitRegion;
 typedef enum { COMMON, VIRAL, MUSCLE, SLIME, INFECTIOUS } ZombieKind;
-typedef struct { float x,z; int cash,vaccine; } Loot;
+typedef struct { float x,z; int cash,vaccine,ammo; } Loot;
 enum { ROUTE_PLAY, ROUTE_VOTE, ROUTE_FAILED };
 typedef struct {
     unsigned collected, route_votes[2];
@@ -41,16 +41,23 @@ typedef struct {
 } Zombie;
 typedef struct { float x,y,z,vx,vy,vz,life,size; } Dirt;
 /* Mesmas pecas e transformacoes para desenho e raycast (sem caixas invisiveis maiores). */
-typedef struct { float x,y,z,sx,sy,sz; HitRegion region; int skin; } ZombiePart;
+typedef struct { float x,y,z,sx,sy,sz; HitRegion region; int skin; float angle; } ZombiePart;
 typedef struct { float y,lean; } ZombiePose;
 typedef enum { GRAB_NONE, GRAB_ENTER, GRAB_MASH, GRAB_PUNCH, GRAB_PUSH,
                GRAB_BITE, GRAB_FALL, GRAB_DEAD, GRAB_PULL } GrabState;
 typedef struct {
     GrabState state;
     int owner,taps,key_held,attacker; /* attacker: slot do jogador + 1, ou zero */
+    unsigned holders;
     float age,cooldown,pulse,blood;
     float start_yaw,start_pitch,target_yaw,target_pitch,away_x,away_z;
 } Grapple;
+typedef struct {
+    Game *game;
+    Grapple *grab;
+    int *health;
+    float *hurt;
+} Combatant;
 typedef struct {
     Grapple grab;
     Wave wave;
@@ -80,6 +87,8 @@ void enemies_toggle(Enemies *e);
 int enemies_alive(const Enemies *e);
 int enemies_spawn_at(Enemies *e,const World *w,const Game *g,float x,float z);
 void enemies_rebuild_nav(Enemies *e,const World *w,const Game *g);
+void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count,float dt);
+HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[],int count);
 void enemies_update(Enemies *e,const World *w,Game *g,float dt);
 HitRegion enemies_fire(Enemies *e,Game *g,const World *w);
 int zombie_damage(Enemies *e,int index,HitRegion region);

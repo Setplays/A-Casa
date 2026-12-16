@@ -43,7 +43,7 @@ typedef struct {
     uint32_t applied_move, applied_steps;
 } LanPeer;
 
-typedef struct { float x,y,z,yaw; } LanPose;
+typedef struct { float x,y,z,yaw,phase,motion; } LanPose;
 
 typedef struct {
     LanPose from,to;
@@ -66,7 +66,7 @@ typedef struct {
 
 typedef struct {
     uintptr_t listener;
-    int role, connected, ready, connecting, slot, ai_target;
+    int role, connected, ready, connecting, slot;
     float elapsed;
     LanPeer peers[LAN_PLAYERS];
     LanMember members[LAN_PLAYERS];

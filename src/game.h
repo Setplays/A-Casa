@@ -28,7 +28,7 @@ typedef enum { PISTOL, SHOTGUN, RIFLE, SNIPER, WEAPONS } Weapon;
 typedef struct { const char *name; int price,ammo_price,pack,capacity; float cadence,reload; } WeaponSpec;
 extern const WeaponSpec weapons[WEAPONS];
 typedef struct {
-    float x,y,z,yaw,pitch,vy,bob;
+    float x,y,z,yaw,pitch,vy,bob,motion;
     int grounded,magazine,reserve,reloading;
     float reload_left,shot_left,flash_left,chimney;
     int ammo_taken[4];

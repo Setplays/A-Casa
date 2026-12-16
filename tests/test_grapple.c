@@ -16,6 +16,26 @@ static void start(void) {
     assert(grapple_try_start(&e,&w,&g,0)); advance(.5f); assert(e.grab.state==GRAB_MASH);
 }
 static void tap(void) { grapple_input(&e,1); grapple_input(&e,0); }
+static void test_group_grapple(void) {
+    reset();
+    start();
+    for(int i=1;i<5;i++) {
+        float angle=-PI*.5f+i*2*PI/5;
+        e.zombies[i]=(Zombie){.state=Z_WALKING,.x=1.05f*cosf(angle),.z=1.05f*sinf(angle)};
+    }
+    e.zombies[5]=(Zombie){.state=Z_WALKING,.x=4,.z=0};
+    advance(.22f);
+    assert(e.zombies[5].x<3.95f);
+    assert(grapple_count(&e.grab)==5 && grapple_taps_needed(&e.grab)==28);
+    e.zombies[6]=(Zombie){.state=Z_WALKING,.x=1,.z=0};
+    assert(!grapple_try_start(&e,&w,&g,6));
+    for(int i=0;i<QTE_MAX_TAPS-1;i++) tap();
+    assert(e.grab.state==GRAB_MASH);
+    tap(); advance(1.15f);
+    assert(!grapple_busy(&e) && e.health==100);
+    for(int i=0;i<5;i++) assert(!e.zombies[i].held && e.zombies[i].state==Z_STUNNED);
+}
+
 int main(void) {
     reset(); e.zombies[0].z=-4; assert(!grapple_try_start(&e,&w,&g,0));
     reset(); g.grounded=0; assert(!grapple_try_start(&e,&w,&g,0));
@@ -62,6 +82,7 @@ int main(void) {
     assert(!grapple_busy(&e) && e.grab.owner==-1 && e.health==100);
     /* Reiniciar limpa progresso, captura e sangue. */
     enemies_init(&e,1); assert(e.grab.state==GRAB_NONE && e.grab.blood==0 && e.grab.owner==-1);
-    puts("OK: QTE 12 toques, tecla segurada, agarramento unico/LOS, bloqueio de tiro, sucesso/soco/empurrao, parede, falha/mordida/queda/sangue, rastejante e reset.");
+    test_group_grapple();
+    puts("OK: QTE 12 toques, tecla segurada, agarramento coletivo/LOS, bloqueio de tiro, sucesso/soco/empurrao, parede, falha/mordida/queda/sangue, rastejante e reset.");
     return 0;
 }

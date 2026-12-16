@@ -144,7 +144,7 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
     }
     if(!grapple_animating(e)) return;
     int kind=q->owner>=0 && q->owner<MAX_ZOMBIES?e->zombies[q->owner].kind:COMMON;
-    if(kind==MUSCLE||kind==SLIME) {
+    if(grapple_count(q)<=1 && (kind==MUSCLE||kind==SLIME)) {
         float y=height*.22f;
         rect(width*.5f-218,y,436,44,.045f,.04f,.03f,.92f);
         label(width*.5f-199,y+16,kind==MUSCLE?(e->health<=0?"O MUSCULOSO RASGOU VOCE":"RESGATE: 4 ACERTOS NA CABECA DO MUSCULOSO"):
@@ -157,14 +157,19 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
         rect(x-12,y-10,464,113,.045f,.04f,.03f,.92f);
         label(x+15,y+73,q->state!=GRAB_ENTER?"APERTE [E] REPETIDAMENTE PARA ESCAPAR":
                        q->attacker?"UM JOGADOR EM SURTO TE AGARROU!":"O ZUMBI TE AGARROU!");
-        float progress=(float)q->taps/QTE_TAPS;
+        int needed=grapple_taps_needed(q);
+        float progress=fminf(1,(float)q->taps/needed);
         rect(x,y+42,440,15,.19f,.17f,.12f,1);
         rect(x,y+42,440*progress,15,.76f,.64f,.22f,1);
         float time=q->state==GRAB_ENTER?1:clampf(1-q->age/QTE_SECONDS,0,1);
         rect(x,y+19,440,8,.18f,.11f,.08f,1);
         rect(x,y+19,440*time,8,.70f,.19f,.08f,1);
-        char s[100]; snprintf(s,sizeof s,"ESFORCO %02d/%02d     TEMPO %.1f s",q->taps,QTE_TAPS,
-            q->state==GRAB_ENTER?QTE_SECONDS:fmaxf(0,QTE_SECONDS-q->age));
+        char s[100];
+        float seconds=q->state==GRAB_ENTER?QTE_SECONDS:fmaxf(0,QTE_SECONDS-q->age);
+        if(q->attacker)
+            snprintf(s,sizeof s,"ESFORCO %02d/%02d  |  TEMPO %.1f s",q->taps,needed,seconds);
+        else
+            snprintf(s,sizeof s,"ESFORCO %02d/%02d  |  %d ZUMBIS  |  %.1f s",q->taps,needed,grapple_count(q),seconds);
         label(x+30,y+1,s);
     } else {
         const char *s=q->state==GRAB_PUNCH?"VOCE ESCAPOU!":q->state==GRAB_PUSH?"AFASTE-SE DO CAPTOR!":

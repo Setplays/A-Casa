@@ -86,6 +86,23 @@ static void test_expedition(void) {
     assert(e.zombies[0].kind>=VIRAL && e.zombies[0].kind<=INFECTIOUS);
 }
 
+static void test_ammo_drop(void) {
+    enemies_init(&e,17);
+    Game shooter; game_init(&shooter);
+    int drops=0;
+    for(int i=0;i<10000;i++) {
+        e.zombies[0]=(Zombie){.state=Z_WALKING,.x=shooter.x,.z=shooter.z};
+        assert(zombie_damage(&e,0,HIT_HEAD));
+        if(e.loot[0].ammo) {
+            assert(e.loot[0].ammo==12);
+            drops++;
+            loot_collect(&e,&shooter);
+            assert(!e.loot[0].ammo);
+        }
+    }
+    assert(drops>=70 && drops<=130 && shooter.reserve==48+12*drops);
+}
+
 int main(void) {
     Zombie *z=target(VIRAL);
     assert(!zombie_damage(&e,0,HIT_LEG) && z->legs==1 && !z->crippled);
@@ -126,7 +143,7 @@ int main(void) {
     assert(infection_tick(&e,&a,&b,&w,8,.01f));
     assert(!infection_tick(&e,&a,&b,&w,1,.01f));
     a.infection_clock=0; assert(infection_tick(&e,&a,&b,&w,9,.01f) && a.episodes==2);
-    e.loot[0]=(Loot){a.x,a.z,3,1}; loot_collect(&e,&a);
+    e.loot[0]=(Loot){.x=a.x,.z=a.z,.cash=3,.vaccine=1}; loot_collect(&e,&a);
     assert(!a.infected && !a.frenzy && a.wallet==3 && !e.loot[0].vaccine);
     z=target(VIRAL); wave_start(&e);
     zombie_damage(&e,0,HIT_HEAD); zombie_damage(&e,0,HIT_HEAD); zombie_damage(&e,0,HIT_HEAD);
@@ -141,5 +158,6 @@ int main(void) {
     assert(game_buy(&a,WEAPONS+SNIPER) && a.wallet==1050);
     assert(!game_buy(&a,SNIPER)); assert(game_equip(&a,PISTOL) && a.magazine==12);
     test_expedition();
+    test_ammo_drop();
     puts("OK: ondas/votos, economia, armas, variantes, resgate, tentaculo, infeccao e vacina.");
 }
