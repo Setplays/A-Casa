@@ -169,6 +169,15 @@ int main(int argc,char **argv) {
     }
     lan.members[1].game.frenzy=1;
     display(); assert(glGetError()==GL_NO_ERROR);
+    screen=PLAY; key_down('q',0,0); assert(screen==PLAY);
+    key_down(27,0,0); assert(screen==PAUSE);
+    menu_click(width/2,height*423/600); assert(screen==SETTINGS && settings_back==PAUSE);
+    menu_click(width*520/960,height*300/600); assert(sensitivity>100);
+    menu_key(27); assert(screen==PAUSE); menu_key(27); assert(screen==PLAY);
+    world_load(&world,MAP_CITY);
+    enemies.impacts[0]=(BloodImpact){game.x,1.4f,game.z-3,.23f};
+    enemies.impact_cursor=1;
+    display(); assert(glGetError()==GL_NO_ERROR);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;

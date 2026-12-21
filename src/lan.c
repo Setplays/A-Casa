@@ -58,7 +58,7 @@ static void number(Wire *w,float *value) {
     }
 }
 
-enum { INPUT_SIGNATURE=0x41430801u, SNAPSHOT_SIGNATURE=0x41430802u, FULL_SIGNATURE=0x41430803u };
+enum { INPUT_SIGNATURE=0x41430901u, SNAPSHOT_SIGNATURE=0x41430902u, FULL_SIGNATURE=0x41430903u };
 
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
@@ -75,7 +75,7 @@ static void wire_game(Wire *w,Game *g) {
     if(g->weapon<0||g->weapon>=WEAPONS) w->valid=0;
 }
 static void wire_grab(Wire *w,Grapple *q) {
-    I(q->state); I(q->owner); I(q->taps); I(q->holders); I(q->attacker); F(q->age); F(q->pulse); F(q->blood);
+    I(q->state); I(q->owner); I(q->taps); I(q->holders); I(q->prone); I(q->attacker); F(q->age); F(q->pulse); F(q->blood);
 }
 static LanPlayer player_state(const Enemies *e) {
     return (LanPlayer){e->grab,e->health,e->last_headshot,e->feedback,e->hurt};
@@ -145,18 +145,32 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e,
         if(flags&1) I(drop->cash); else drop->cash=0;
         drop->vaccine=(flags&2)!=0;
         if(flags&4) I(drop->ammo); else drop->ammo=0;
-        if(flags) { F(drop->x); F(drop->z); }
+        if(flags) { F(drop->x); F(drop->z); F(drop->height); }
     }
     for(int j=0;j<MAX_ZOMBIES;j++) {
         Zombie *z=&e->zombies[j]; I(z->state);
         if(z->state==Z_UNUSED) continue;
-        F(z->x); F(z->z); F(z->yaw); F(z->age); F(z->phase); F(z->flash);
+        F(z->x); F(z->z); F(z->yaw); F(z->elevation); F(z->leap); I(z->climbing); I(z->mounted); F(z->age); F(z->phase); F(z->flash);
         F(z->death_lean); F(z->death_y); F(z->grab_pose); F(z->bite_pose); F(z->knock_pose);
         I(z->crippled); I(z->kind); I(z->legs); I(z->held); I(z->severed); F(z->stun);
         if(z->held==2) { F(z->tether_x); F(z->tether_y); F(z->tether_z); }
         if(z->kind<0||z->kind>INFECTIOUS) { z->kind=COMMON; w->valid=0; }
     }
     wire_dirt(w,e);
+    unsigned count=0;
+    BloodImpact fresh[MAX_BLOOD];
+    if(!w->read) {
+        unsigned available=e->impact_cursor<MAX_BLOOD?e->impact_cursor:MAX_BLOOD;
+        for(unsigned i=0;i<available;i++)
+            if(e->impacts[i].age<1.65f) fresh[count++]=e->impacts[i];
+    }
+    I(count);
+    if(count>MAX_BLOOD) { w->valid=0; return; }
+    for(unsigned i=0;i<count;i++) {
+        BloodImpact *p=w->read?&e->impacts[i]:&fresh[i];
+        F(p->x); F(p->y); F(p->z); F(p->age);
+    }
+    if(w->read) e->impact_cursor=count;
 }
 #undef F
 #undef I
@@ -398,7 +412,7 @@ static void refresh_motion(Lan *l,const Enemies *e,int reset) {
     }
     for(int i=0;i<MAX_ZOMBIES;i++) {
         const Zombie *z=&e->zombies[i];
-        set_motion(&l->zombie_motion[i],(LanPose){.x=z->x,.z=z->z,.yaw=z->yaw,.phase=z->phase},z->state,progress,reset);
+        set_motion(&l->zombie_motion[i],(LanPose){.x=z->x,.y=zombie_height(z),.z=z->z,.yaw=z->yaw,.phase=z->phase},z->state,progress,reset);
     }
     if(reset) l->snapshot_span=1.0f/30;
     else if(l->snapshot_age>.012f) {
@@ -420,6 +434,7 @@ void lan_view_zombies(const Lan *l,Zombie output[],const Zombie input[]) {
         if(l->role!=LAN_GUEST || !l->ready) continue;
         LanPose pose=blend_pose(l->zombie_motion[i],progress);
         output[i].x=pose.x; output[i].z=pose.z; output[i].yaw=pose.yaw; output[i].phase=pose.phase;
+        output[i].elevation+=pose.y-zombie_height(&output[i]);
     }
 }
 
@@ -884,6 +899,7 @@ static void change_route(Lan *l,World *w,Enemies *e,MapId map) {
     memset(e->zombies,0,sizeof e->zombies);
     memset(e->loot,0,sizeof e->loot);
     memset(e->dirt,0,sizeof e->dirt);
+    e->impact_cursor=0;
     e->dirt_cursor=0; e->nav_valid=0; e->nav_left=0;
     if(e->wave.number<1000000) e->wave.number++;
     e->wave.pending=6+3*(e->wave.number-1)+3*(e->wave.players-1);

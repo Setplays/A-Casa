@@ -9,10 +9,13 @@ int grapple_busy(const Enemies *e) { return e->grab.state!=GRAB_NONE; }
 int grapple_animating(const Enemies *e) {
     return e->grab.state!=GRAB_NONE && e->grab.state!=GRAB_DEAD;
 }
-static int free_path(const World *w,float x,float z,float nx,float nz,float radius) {
+static int free_path_at(const World *w,float x,float z,float nx,float nz,float radius,float y) {
     float dx=nx-x,dz=nz-z; int n=(int)(hypotf(dx,dz)/.07f)+1;
-    for(int i=0;i<=n;i++) if(world_blocked(w,x+dx*i/n,z+dz*i/n,radius)) return 0;
+    for(int i=0;i<=n;i++) if(world_player_blocked(w,x+dx*i/n,y,z+dz*i/n,radius)) return 0;
     return 1;
+}
+static int free_path(const World *w,float x,float z,float nx,float nz,float radius) {
+    return free_path_at(w,x,z,nx,nz,radius,EYE_HEIGHT);
 }
 static void start_grapple(Grapple *q,const Game *g,float dx,float dz,float distance,float pitch) {
     *q=(Grapple){.state=GRAB_ENTER,.owner=-1,.start_yaw=g->yaw,.start_pitch=g->pitch,
@@ -50,11 +53,11 @@ int grapple_try_zombie(Enemies *e,const World *w,const Game *g,Grapple *q,int he
     Zombie *z=&e->zombies[index];
     if((z->state!=Z_WALKING&&z->state!=Z_CRAWLING)||z->attack_left>0||z->held) return 0;
     float dx=z->x-g->x,dz=z->z-g->z,dist=hypotf(dx,dz);
-    if(dist>(z->kind==SLIME && !joining?6.f:1.15f) || g->y>EYE_HEIGHT+.12f ||
-       !free_path(w,z->x,z->z,g->x,g->z,.06f)) return 0;
+    if(dist>(z->kind==SLIME && !joining?6.f:1.15f) || fabsf(g->y-EYE_HEIGHT-z->elevation)>.27f ||
+       !free_path_at(w,z->x,z->z,g->x,g->z,.06f,g->y)) return 0;
     /* Nunca inicia uma luta atraves da folha de uma porta ou outro objeto. */
     float o[]={g->x,g->y,g->z};
-    float target_y=z->state==Z_CRAWLING?.55f:1.65f;
+    float target_y=z->elevation+(z->state==Z_CRAWLING?.55f:1.65f);
     float d[]={dx,target_y-g->y,dz},len=sqrtf(dx*dx+d[1]*d[1]+dz*dz);
     if(len>.001f) { for(int i=0;i<3;i++) d[i]/=len;
         if(world_ray(w,o,d,len+.01f)<len-.12f) return 0;
@@ -64,7 +67,7 @@ int grapple_try_zombie(Enemies *e,const World *w,const Game *g,Grapple *q,int he
         float a=g->yaw*PI/180;
         if(dist<.01f) { dx=cosf(a); dz=sinf(a); dist=1; }
         float nx=g->x+dx/dist*.95f,nz=g->z+dz/dist*.95f;
-        if(!free_path(w,z->x,z->z,nx,nz,.30f)) return 0;
+        if(!free_path_at(w,z->x,z->z,nx,nz,.30f,g->y)) return 0;
         z->x=nx; z->z=nz; dx=nx-g->x; dz=nz-g->z; dist=hypotf(dx,dz);
     }
     if(z->state==Z_CRAWLING) z->crippled=1;
@@ -164,17 +167,17 @@ void grapple_input(Enemies *e,int down) {
 }
 static void push_zombie(Enemies *e,const World *w,Zombie *z,float dx,float dz) {
     float nx=z->x+dx,nz=z->z+dz;
-    if(!free_path(w,z->x,z->z,nx,nz,.34f)) return;
+    if(!free_path_at(w,z->x,z->z,nx,nz,.34f,EYE_HEIGHT+z->elevation)) return;
     for(int i=0;i<MAX_ZOMBIES;i++) {
         const Zombie *a=&e->zombies[i];
-        if(a==z||a->state==Z_UNUSED||a->state==Z_DEAD) continue;
+        if(a==z||a->state==Z_UNUSED||a->state==Z_DEAD || fabsf(a->elevation-z->elevation)>.65f) continue;
         if(hypotf(a->x-nx,a->z-nz)<.65f) return;
     }
     z->x=nx; z->z=nz;
 }
 static void release_zombie(Zombie *z,int stun) {
     z->held=z->severed=0;
-    z->grab_pose=z->bite_pose=z->knock_pose=0;
+    z->grab_pose=z->bite_pose=z->knock_pose=0; z->mounted=0;
     z->attack_left=4;
     if(stun && (z->state==Z_WALKING || z->state==Z_CRAWLING || z->state==Z_STUNNED)) {
         z->state=Z_STUNNED;
@@ -241,7 +244,7 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
         if(dist<1.0f) { q->state=GRAB_BITE; q->age=0; }
         else {
             float nx=g->x+dx/dist*3.6f*dt,nz=g->z+dz/dist*3.6f*dt;
-            if(!world_blocked(w,nx,nz,PLAYER_RADIUS) && q->age<3.0f) {
+            if(!world_player_blocked(w,nx,g->y,nz,PLAYER_RADIUS) && q->age<3.0f) {
                 g->x=nx; g->z=nz;
                 g->yaw=atan2f(dz,dx)*180/PI; g->pitch=-7;
             } else z->severed=1;
@@ -255,9 +258,11 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
         if(q->age>=GRAB_ENTER_SECONDS) { q->state=GRAB_MASH; q->age=0; }
     } else if(q->state==GRAB_MASH) {
         z->grab_pose=1;
+        if(z->mounted) z->bite_pose=.17f+.17f*(.5f+.5f*sinf(q->age*13));
         if(q->age>=QTE_SECONDS) { q->state=GRAB_BITE; q->age=0; }
     } else if(q->state==GRAB_PUNCH) {
         z->grab_pose=1;
+        z->bite_pose=fmaxf(0,z->bite_pose-3*dt);
         if(q->age>=GRAB_PUNCH_SECONDS*.5f) z->flash=.12f;
         if(q->age>=GRAB_PUNCH_SECONDS) {
             q->state=GRAB_PUSH; q->age=0; z->state=Z_STUNNED; z->age=0;
@@ -309,8 +314,19 @@ PlayerView grapple_view(const Enemies *e,const Game *g) {
         v.pitch-=sinf(q->age*12)*3; v.roll=sinf(q->age*15)*5;
     } else if(q->state==GRAB_FALL||q->state==GRAB_DEAD) {
         float t=q->state==GRAB_DEAD?1:smooth(q->age/GRAB_FALL_SECONDS);
-        v.y=g->y+(.24f-g->y)*t; v.roll=t*68;
+        v.y=g->y-(EYE_HEIGHT-.24f)*t; v.roll=t*68;
         v.pitch=g->pitch+(-24-g->pitch)*t;
+    }
+    if(q->prone) {
+        float floor=g->y-EYE_HEIGHT;
+        float pose=q->state==GRAB_ENTER?smooth(q->age/GRAB_ENTER_SECONDS):1;
+        if(q->state==GRAB_PUSH) pose=1-smooth(q->age/GRAB_PUSH_SECONDS);
+        v.y=g->y-(EYE_HEIGHT-.29f)*pose;
+        v.pitch+=(61-v.pitch)*pose;
+        v.roll+=14*pose;
+        if(q->state==GRAB_DEAD || q->state==GRAB_FALL) {
+            v.y=floor+.25f; v.pitch=26; v.roll=48;
+        }
     }
     return v;
 }

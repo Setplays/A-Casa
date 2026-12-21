@@ -36,6 +36,21 @@ static void test_group_grapple(void) {
     for(int i=0;i<5;i++) assert(!e.zombies[i].held && e.zombies[i].state==Z_STUNNED);
 }
 
+static void test_viral_leap(void) {
+    reset();
+    e.zombies[0].kind=VIRAL;
+    e.zombies[0].z=-3.6f;
+    advance(.16f);
+    assert(e.zombies[0].leap>0 && zombie_height(&e.zombies[0])>.3f);
+    advance(1.02f);
+    assert(e.grab.state==GRAB_MASH && e.grab.prone && e.zombies[0].mounted);
+    assert(grapple_view(&e,&g).y<.40f);
+    for(int i=0;i<QTE_TAPS;i++) tap();
+    advance(1.08f);
+    assert(!grapple_busy(&e) && !e.zombies[0].mounted);
+    assert(grapple_view(&e,&g).y>EYE_HEIGHT-.1f);
+}
+
 int main(void) {
     reset(); e.zombies[0].z=-4; assert(!grapple_try_start(&e,&w,&g,0));
     reset(); g.grounded=0; assert(!grapple_try_start(&e,&w,&g,0));
@@ -83,6 +98,7 @@ int main(void) {
     /* Reiniciar limpa progresso, captura e sangue. */
     enemies_init(&e,1); assert(e.grab.state==GRAB_NONE && e.grab.blood==0 && e.grab.owner==-1);
     test_group_grapple();
+    test_viral_leap();
     puts("OK: QTE 12 toques, tecla segurada, agarramento coletivo/LOS, bloqueio de tiro, sucesso/soco/empurrao, parede, falha/mordida/queda/sangue, rastejante e reset.");
     return 0;
 }

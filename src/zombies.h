@@ -7,6 +7,8 @@
 #define INFECTION_WARNING_SECONDS 2.f
 #define VIRAL_RUN_SPEED 4.1f
 #define MAX_DIRT 384
+#define MAX_BLOOD 24
+#define VIRAL_LEAP_TIME .57f
 #define NAV_SIZE 149
 #define NAV_CELLS (NAV_SIZE*NAV_SIZE)
 #define NAV_STEP .5f
@@ -15,7 +17,7 @@
 typedef enum { Z_UNUSED, Z_RISING, Z_WALKING, Z_FALLING, Z_CRAWLING, Z_STUNNED, Z_DEAD } ZombieState;
 typedef enum { HIT_NONE, HIT_HEAD, HIT_BODY, HIT_LEG, HIT_OTHER_LEG } HitRegion;
 typedef enum { COMMON, VIRAL, MUSCLE, SLIME, INFECTIOUS } ZombieKind;
-typedef struct { float x,z; int cash,vaccine,ammo; } Loot;
+typedef struct { float x,z; int cash,vaccine,ammo; float height; } Loot;
 enum { ROUTE_PLAY, ROUTE_VOTE, ROUTE_FAILED };
 typedef struct {
     unsigned collected, route_votes[2];
@@ -33,6 +35,8 @@ typedef struct {
 typedef struct {
     float x,z,yaw,age,phase,attack_left,think_left,dir_x,dir_z,flash;
     float death_lean,death_y;
+    float elevation, leap, leap_x, leap_z, climb_x, climb_z;
+    int climbing, mounted;
     float grab_pose,bite_pose,knock_pose;
     int body_hits,crippled, legs, kind, damage, rescue_hits;
     int held, severed;
@@ -40,6 +44,7 @@ typedef struct {
     ZombieState state;
 } Zombie;
 typedef struct { float x,y,z,vx,vy,vz,life,size; } Dirt;
+typedef struct { float x,y,z,age; } BloodImpact;
 /* Mesmas pecas e transformacoes para desenho e raycast (sem caixas invisiveis maiores). */
 typedef struct { float x,y,z,sx,sy,sz; HitRegion region; int skin; float angle; } ZombiePart;
 typedef struct { float y,lean; } ZombiePose;
@@ -49,6 +54,7 @@ typedef struct {
     GrabState state;
     int owner,taps,key_held,attacker; /* attacker: slot do jogador + 1, ou zero */
     unsigned holders;
+    int prone;
     float age,cooldown,pulse,blood;
     float start_yaw,start_pitch,target_yaw,target_pitch,away_x,away_z;
 } Grapple;
@@ -65,6 +71,7 @@ typedef struct {
     Loot loot[MAX_LOOT];
     int has_infected;
     Zombie zombies[MAX_ZOMBIES]; Dirt dirt[MAX_DIRT]; int dirt_cursor;
+    BloodImpact impacts[MAX_BLOOD]; unsigned impact_cursor;
     unsigned random_state;
     int spawning,kills,health,last_headshot;
     float spawn_left,nav_left,feedback,hurt;
@@ -81,6 +88,8 @@ int infection_warning(const Game *g);
 float infection_warning_pose(const Game *g);
 int infection_tick(Enemies *e,Game *g,Game *other,World *world,unsigned taps,float dt);
 void loot_collect(Enemies *e,Game *g);
+void blood_tick(Enemies *e,float dt);
+float zombie_height(const Zombie *z);
 float zombie_size(const Zombie *z);
 void enemies_init(Enemies *e,unsigned seed);
 void enemies_toggle(Enemies *e);

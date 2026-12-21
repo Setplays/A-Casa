@@ -86,10 +86,12 @@ Cada onda concluída rende **$50 por jogador conectado**. Nas ondas 5, 15, 25 e 
 
 | Destino | Objetivo compartilhado | Armas e recursos |
 |---|---|---|
-| Cidade | Recolher 15 comidas e 10 águas passando perto dos itens | Pistola e escopeta |
+| Cidade | Recolher 15 comidas e 10 águas. Lojas e escritórios têm interior e escadas para o terraço | Pistola e escopeta |
 | Mata | Abater 5 cervos. Aparece um por onda e o próximo substitui o que escapar | Pistola, M4A4 e AWP |
 | Casa abandonada | Completar as 5 ondas | Pistola, escopeta e armadilhas |
 | Base militar | Completar as 5 ondas com apenas zumbis especiais | Todas as armas |
+
+Na cidade, lojas de roupa, padarias, conveniências e escritórios têm móveis próprios e entradas voltadas para a rua. As escadas internas dão acesso aos terraços. Os zumbis podem escalar as fachadas para chegar a quem estiver no alto.
 
 O mapa novo começa com 30 segundos de preparação. Na cidade e na mata, se o objetivo estiver incompleto após a quinta onda do local, a equipe tem até 60 segundos para terminá-lo. A expedição acaba se o prazo vencer. Armas fora da lista do mapa ficam no inventário e podem voltar a ser equipadas em outro destino.
 
@@ -117,6 +119,8 @@ Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o b
 ## Agarrão e quick time event
 
 Quando um zumbi ativo chega a até 1,15 m, com passagem livre e o jogador no chão, ele inicia o agarrão. A câmera se volta para ele, seus braços avançam e as mãos do jogador aparecem segurando-o. Zumbis rastejantes também podem agarrar: erguem o tronco durante a luta, preservando o estado das pernas.
+
+Virais com as pernas intactas podem saltar sobre o jogador quando estão próximos e têm passagem livre. O impacto derruba a vítima e inicia o mesmo QTE, com o Viral por cima tentando morder. Os tiros que atingem zumbis, cervos ou jogadores em surto geram respingos e partículas de sangue nos pontos de impacto.
 
 Após uma aproximação de 0,45 s, começa o desafio:
 
@@ -168,7 +172,7 @@ Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T 
 | F | Emitir fumaça |
 | H | Mostrar/ocultar ajuda |
 | Esc | Abrir o menu de pausa ou retomar |
-| Q / fechar janela | Sair |
+| Menu de pausa | Configurações de sensibilidade ou retorno à tela inicial |
 
 ## Linux — Debian/Ubuntu
 

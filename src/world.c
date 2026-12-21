@@ -75,19 +75,83 @@ void world_init(World *w) {
     }
 }
 
-static void street_building(World *w,float x,float z,float height) {
-    box(w,x,height/2,z,8,height,8,.42f,.43f,.44f,BOX_GROUND);
-    for(int i=-1;i<=1;i++) for(int floor=0;floor<(int)(height/2.5f);floor++) {
-        float y=1.5f+floor*2.4f;
-        box(w,x+2.5f*i,y,z+4.03f,1.12f,.87f,.05f,.17f,.27f,.29f,0);
-        box(w,x+2.5f*i,y,z-4.03f,1.12f,.87f,.05f,.17f,.27f,.29f,0);
+static void shop_interiors(World *w,float x,float z,ShopKind kind) {
+    box(w,x-2.5f,.52f,z+.95f,1.75f,1.04f,.68f,.38f,.23f,.15f,BOX_GROUND);
+    box(w,x-2.5f,1.085f,z+.95f,1.83f,.09f,.74f,.56f,.46f,.34f,0);
+    box(w,x-2.9f,1.22f,z+.81f,.36f,.26f,.28f,.19f,.22f,.22f,0);
+    if(kind==CLOTHING) {
+        for(int rack=0;rack<2;rack++) {
+            float rz=z-1.35f-rack*1.45f;
+            box(w,x-2.44f,.88f,rz,2.3f,1.76f,.42f,.27f,.30f,.30f,BOX_GROUND);
+            for(int i=0;i<7;i++)
+                box(w,x-3.34f+i*.30f,1.33f,rz,.19f,.65f,.50f,.25f+i*.07f,.29f+(i%3)*.12f,.40f+(i%2)*.20f,0);
+            box(w,x-2.43f,1.70f,rz,2.5f,.06f,.09f,.44f,.47f,.49f,0);
+        }
+    } else if(kind==BAKERY || kind==CONVENIENCE) {
+        for(int shelf=0;shelf<2;shelf++) {
+            float rz=z-1.05f-shelf*1.55f;
+            box(w,x-2.41f,.85f,rz,2.31f,1.70f,.48f,.27f,.22f,.18f,BOX_GROUND);
+            for(int level=0;level<3;level++) for(int i=0;i<6;i++) {
+                float y=.53f+level*.45f;
+                box(w,x-3.31f+i*.36f,y,rz+.25f,.25f,kind==BAKERY?.14f:.28f,.22f,
+                    kind==BAKERY?.67f:.34f+(i%2)*.24f,.38f+(i%3)*.10f,.17f+(i%3)*.12f,0);
+            }
+        }
+        if(kind==BAKERY) {
+            box(w,x-2.65f,.40f,z+2.77f,1.50f,.8f,.7f,.49f,.37f,.25f,BOX_GROUND);
+            for(int i=0;i<4;i++) box(w,x-3.20f+.37f*i,.88f,z+2.72f,.30f,.16f,.35f,.72f,.47f,.22f,0);
+        }
+    } else {
+        for(int desk=0;desk<3;desk++) {
+            float rz=z-.55f-desk*1.25f;
+            box(w,x-2.38f,.43f,rz,1.75f,.86f,.60f,.35f,.29f,.24f,BOX_GROUND);
+            box(w,x-2.71f,1.13f,rz,.37f,.31f,.09f,.15f,.22f,.23f,0);
+            box(w,x-2.02f,.95f,rz,.31f,.09f,.20f,.61f,.63f,.57f,0);
+            box(w,x-3.46f,.37f,rz,.42f,.72f,.44f,.24f,.31f,.32f,BOX_GROUND);
+        }
     }
+}
+
+static void street_building(World *w,float x,float z,ShopKind kind) {
+    const float edge=4.f, stair_x=2.38f;
+    float height=3.42f+kind*.22f;
+    w->buildings[w->building_count++]=(Building){x,z,height,kind};
+    static const float facade[4][3]={{.51f,.39f,.36f},{.66f,.49f,.31f},{.37f,.48f,.43f},{.45f,.48f,.52f}};
+    const float *c=facade[kind];
+    for(int side=-1;side<=1;side+=2) {
+        box(w,x+side*edge,height/2,z,.25f,height,8,c[0],c[1],c[2],BOX_GROUND);
+        box(w,x+side*3.41f,height/2,z+edge,1.17f,height,.24f,c[0],c[1],c[2],BOX_GROUND);
+        box(w,x+side*1.99f,.46f,z+edge,1.69f,.92f,.24f,c[0],c[1],c[2],BOX_GROUND);
+        box(w,x+side*1.17f,1.35f,z+edge,.14f,2.7f,.24f,c[0],c[1],c[2],BOX_GROUND);
+        box(w,x+side*2.5f,2.64f,z+edge+.16f,2.9f,.11f,.93f,
+            .40f+kind*.039f,.22f+kind*.056f,.18f+kind*.055f,0);
+    }
+    box(w,x,(height+2.37f)/2,z+edge,8,height-2.37f,.24f,c[0],c[1],c[2],BOX_GROUND);
+    box(w,x,height/2,z-edge,8,height,.24f,c[0],c[1],c[2],BOX_GROUND);
+    box(w,x,.021f,z,7.76f,.042f,7.76f,.51f,.46f,.38f,0);
+    shop_interiors(w,x,z,kind);
+
+    int steps=(int)ceilf(height/.25f);
+    float first=2.31f,last=first-(steps-1)*.31f;
+    for(int i=0;i<steps;i++) {
+        float rise=height*(i+1)/steps;
+        box(w,x+stair_x,rise/2,z+first-i*.31f,1.60f,rise,.31f,
+            .47f,.38f,.29f,BOX_PLATFORM);
+    }
+    box(w,x-1.25f,height-.08f,z,5.66f,.16f,8,.38f,.38f,.34f,BOX_PLATFORM);
+    box(w,x+3.63f,height-.08f,z,.74f,.16f,8,.38f,.38f,.34f,BOX_PLATFORM);
+    float back=last-.155f,front=first+.155f;
+    box(w,x+stair_x,height-.08f,z+(back-4)/2,1.6f,.16f,back+4,.40f,.40f,.36f,BOX_PLATFORM);
+    box(w,x+stair_x,height-.08f,z+(front+4)/2,1.6f,.16f,4-front,.40f,.40f,.36f,BOX_PLATFORM);
+    box(w,x-2.51f,height+.28f,z-.20f,1.36f,.56f,.86f,.23f,.29f,.29f,BOX_UPPER);
+    box(w,x-2.51f,height+.592f,z-.20f,1.28f,.07f,.72f,.39f,.43f,.42f,0);
+    box(w,x-2.65f,height+.15f,z-3.95f,2.53f,.30f,.14f,c[0],c[1],c[2],BOX_UPPER);
 }
 
 static void city(World *w) {
     box(w,0,.013f,0,74,.026f,74,.30f,.31f,.31f,0);
     for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++) if(i && j)
-        street_building(w,i*12.f,j*12.f,5.f+((i+j+8)%3)*2.5f);
+        street_building(w,i*12.f,j*12.f,(ShopKind)(((i+2)*5+j+2)%4));
     for(int i=-3;i<=3;i++) {
         box(w,0,.033f,i*9.f,.13f,.01f,3.5f,.77f,.69f,.39f,0);
         box(w,i*9.f,.033f,0,3.5f,.01f,.13f,.77f,.69f,.39f,0);

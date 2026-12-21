@@ -25,7 +25,7 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
         ZombiePose pose=zombie_pose(z); ZombiePart parts[10]; int n=zombie_parts(z,parts);
         glEnable(GL_CLIP_PLANE0); glPushMatrix();
         float scale=zombie_size(z);
-        glTranslatef(z->x,pose.y*scale,z->z); glScalef(scale,scale,scale); glRotatef(z->yaw,0,1,0); glRotatef(pose.lean,1,0,0);
+        glTranslatef(z->x,zombie_height(z)+pose.y*scale,z->z); glScalef(scale,scale,scale); glRotatef(z->yaw,0,1,0); glRotatef(pose.lean,1,0,0);
         glTranslatef(0,-1,0);
         for(int k=0;k<n;k++) {
             const ZombiePart *p=&parts[k]; float r,g,b;
@@ -75,13 +75,15 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
         if(z->kind==SLIME && z->held==2 && !z->severed && z->state!=Z_DEAD) {
             for(int j=1;j<48;j++) {
                 float t=j/48.f, width=.19f+.03f*sinf(j*.8f);
-                box(z->x+(z->tether_x-z->x)*t,1.21f+(z->tether_y-1.21f)*t,
+                box(z->x+(z->tether_x-z->x)*t,z->elevation+1.21f+(z->tether_y-z->elevation-1.21f)*t,
                     z->z+(z->tether_z-z->z)*t,width,width,width,.09f,.12f,.13f);
             }
         }
     }
     for(int i=0;i<MAX_LOOT;i++) {
         const Loot *drop=&e->loot[i];
+        if(!drop->cash && !drop->ammo && !drop->vaccine) continue;
+        glPushMatrix(); glTranslatef(0,drop->height,0);
         if(drop->cash) {
             box(drop->x,.12f,drop->z,.34f,.16f,.25f,.22f,.53f,.22f);
             box(drop->x,.21f,drop->z,.08f,.025f,.25f,.79f,.71f,.49f);
@@ -95,6 +97,7 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
             box(drop->x+.23f,.19f,drop->z,.13f,.32f,.13f,.25f,.83f,.80f);
             box(drop->x+.23f,.37f,drop->z,.10f,.05f,.10f,.68f,.73f,.73f);
         }
+        glPopMatrix();
     }
     for(int i=0;i<MAX_DIRT;i++) {
         const Dirt *p=&e->dirt[i]; if(p->life<=0) continue;

@@ -268,6 +268,18 @@ static void test_parallel_grabs(void) {
     assert(eb.grab.owner==1 && grapple_taps_needed(&ea.grab)==16);
 }
 
+static void test_viral_prone_replication(void) {
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    ea.wave.enabled=ea.spawning=0;
+    a.x=6; a.z=12;
+    host.members[1].game.x=10; host.members[1].game.z=8;
+    ea.zombies[0]=(Zombie){.state=Z_WALKING,.kind=VIRAL,.x=10,.z=4.7f};
+    tick(25);
+    assert(eb.zombies[0].leap>0);
+    tick(106);
+    assert(eb.grab.state==GRAB_MASH && eb.grab.prone && eb.zombies[0].mounted);
+    assert(grapple_view(&eb,&b).y<.4f);
+}
 static void test_frenzy_damage(void) {
     keys.actions=LAN_RESET; tick(1); keys.actions=0;
     ea.wave.enabled=ea.spawning=0;
@@ -290,6 +302,7 @@ static void test_frenzy_damage(void) {
         host.members[1].game.x=0; host.members[1].game.z=8;
         keys.actions=LAN_FIRE; tick(1); keys.actions=0; tick(31);
         assert(eb.health==(i==3?0:70-30*i));
+        assert(eb.impact_cursor>0);
     }
     assert(!b.frenzy && b.infected);
 }
@@ -359,6 +372,7 @@ int main(void) {
     test_delayed_network();
     test_route();
     test_parallel_grabs();
+    test_viral_prone_replication();
     test_frenzy_damage();
     lan_close(&guest); lan_close(&host);
     puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");

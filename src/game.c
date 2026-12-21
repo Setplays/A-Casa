@@ -23,7 +23,7 @@ int world_blocked(const World *w,float x,float z,float radius) {
     return 0;
 }
 int world_player_blocked(const World *w,float x,float y,float z,float radius) {
-    if(w->map!=MAP_MANSION) return world_blocked(w,x,z,radius);
+    if(w->map!=MAP_MANSION && w->map!=MAP_CITY) return world_blocked(w,x,z,radius);
     if(fabsf(x)+radius>MAP_EDGE || fabsf(z)+radius>MAP_EDGE) return 1;
     float feet=y-EYE_HEIGHT;
     for(int i=0;i<w->box_count;i++) {
@@ -34,7 +34,8 @@ int world_player_blocked(const World *w,float x,float y,float z,float radius) {
         if(top<=feet+(b->solid==BOX_PLATFORM?.27f:.045f)) continue;
         if(circle_box(x,z,distance,b->x-b->sx/2,b->x+b->sx/2,b->z-b->sz/2,b->z+b->sz/2)) return 1;
     }
-    if(feet<2.4f && door_blocked(&w->houses[0],w->houses[0].door,x,z,radius)) return 1;
+    for(int i=0;i<w->house_count;i++)
+        if(feet<2.4f && door_blocked(&w->houses[i],w->houses[i].door,x,z,radius)) return 1;
     return 0;
 }
 
@@ -45,7 +46,7 @@ int world_weapon_allowed(const World *w,int weapon) {
     return 1;
 }
 
-static float mansion_floor(const World *w,float x,float z,float max_height) {
+float world_surface(const World *w,float x,float z,float max_height) {
     float floor=0;
     for(int i=0;i<w->box_count;i++) {
         const Box *b=&w->boxes[i];
@@ -128,11 +129,11 @@ void game_move(Game *g,const World *w,float dt,float forward,float side,int jump
     if(jump && g->grounded) { g->vy=5; g->grounded=0; }
     float previous=g->y;
     g->vy-=15*dt; g->y+=g->vy*dt;
-    if(w->map==MAP_MANSION) {
+    if(w->map==MAP_MANSION || w->map==MAP_CITY) {
         if(g->vy>0 && world_player_blocked(w,g->x,g->y,g->z,PLAYER_RADIUS)) {
             g->y=previous; g->vy=0;
         }
-        float floor=mansion_floor(w,g->x,g->z,previous-EYE_HEIGHT+(g->grounded?.27f:.01f));
+        float floor=world_surface(w,g->x,g->z,previous-EYE_HEIGHT+(g->grounded?.27f:.01f));
         if(g->y<=floor+EYE_HEIGHT) { g->y=floor+EYE_HEIGHT; g->vy=0; g->grounded=1; }
         else g->grounded=0;
         return;

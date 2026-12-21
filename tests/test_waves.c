@@ -54,6 +54,7 @@ static void test_expedition(void) {
         players[0].x=0; players[0].z=8; players[0].yaw=-90; players[0].pitch=-12;
         players[0].shot_left=0; e.campaign.deer_x=0; e.campaign.deer_z=4;
         assert(enemies_fire(&e,&players[0],&map)==HIT_BODY);
+        assert(e.impact_cursor==(unsigned)round);
         campaign_update(&e,&map,team,2,.01f);
         assert(!e.campaign.deer_alive && e.campaign.hunted==round);
     }
@@ -101,6 +102,31 @@ static void test_ammo_drop(void) {
         }
     }
     assert(drops>=70 && drops<=130 && shooter.reserve==48+12*drops);
+}
+
+static void test_city_rooftops(void) {
+    World city; world_load(&city,MAP_CITY);
+    assert(city.building_count==MAX_BUILDINGS);
+    unsigned kinds=0;
+    Game player;
+    for(int i=0;i<city.building_count;i++) {
+        const Building *b=&city.buildings[i];
+        kinds|=1u<<b->kind;
+        game_init(&player); player.x=b->x; player.z=b->z+4.82f;
+        for(int j=0;j<42;j++) game_move(&player,&city,1.f/120,1,0,0);
+        assert(player.z<b->z+3.2f);
+        for(int j=0;j<57;j++) game_move(&player,&city,1.f/120,0,1,0);
+        for(int j=0;j<168;j++) game_move(&player,&city,1.f/120,1,0,0);
+        assert(player.y>b->height+1.67f && player.grounded);
+    }
+    assert(kinds==15);
+    const Building *b=&city.buildings[0];
+    game_init(&player); player.x=b->x-.7f; player.z=b->z;
+    player.y=b->height+EYE_HEIGHT;
+    enemies_init(&e,17);
+    e.zombies[0]=(Zombie){.state=Z_WALKING,.x=b->x-4.55f,.z=b->z};
+    for(int i=0;i<400;i++) enemies_update(&e,&city,&player,1.f/120);
+    assert(e.zombies[0].elevation>=b->height-.10f);
 }
 
 int main(void) {
@@ -159,5 +185,6 @@ int main(void) {
     assert(!game_buy(&a,SNIPER)); assert(game_equip(&a,PISTOL) && a.magazine==12);
     test_expedition();
     test_ammo_drop();
+    test_city_rooftops();
     puts("OK: ondas/votos, economia, armas, variantes, resgate, tentaculo, infeccao e vacina.");
 }

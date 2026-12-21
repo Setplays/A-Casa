@@ -107,10 +107,11 @@ void draw_player_blood(const Enemies *e,const Game *g) {
     glColor4f(.28f,.015f,.012f,.92f);
     glBegin(GL_TRIANGLE_FAN);
     float x=g->x+cosf(a)*.65f,z=g->z+sinf(a)*.65f;
-    glVertex3f(x,.035f,z);
+    float floor=g->y-EYE_HEIGHT+.035f;
+    glVertex3f(x,floor,z);
     for(int i=0;i<=32;i++) {
         float angle=i*2*PI/32,edge=r*(1+.08f*sinf(angle*7));
-        glVertex3f(x+cosf(angle)*edge,.035f,z+sinf(angle)*edge*.7f);
+        glVertex3f(x+cosf(angle)*edge,floor,z+sinf(angle)*edge*.7f);
     }
     glEnd();
 }

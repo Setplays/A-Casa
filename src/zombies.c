@@ -121,7 +121,8 @@ int campaign_buy_trap(Enemies *e,Game *g,const World *world,int trap) {
 void loot_collect(Enemies *e,Game *g) {
     for(int i=0;i<MAX_LOOT;i++) {
         Loot *drop=&e->loot[i];
-        if(!(drop->cash||drop->vaccine||drop->ammo) || hypotf(drop->x-g->x,drop->z-g->z)>.85f) continue;
+        if(!(drop->cash||drop->vaccine||drop->ammo) || (hypotf(drop->x-g->x,drop->z-g->z)>.85f ||
+           fabsf(drop->height-(g->y-EYE_HEIGHT))>.7f)) continue;
         g->wallet+=drop->cash; drop->cash=0;
         if(g->weapon==PISTOL) g->reserve+=drop->ammo;
         else g->stock[PISTOL]+=drop->ammo;
@@ -265,6 +266,11 @@ int enemies_spawn_at(Enemies *e,const World *w,const Game *g,float x,float z) {
     }
     return 0;
 }
+float zombie_height(const Zombie *z) {
+    float progress=z->leap>0?clampf(1-z->leap/VIRAL_LEAP_TIME,0,1):0;
+    return z->elevation+sinf(progress*PI)*.87f;
+}
+
 ZombiePose zombie_pose(const Zombie *z) {
     ZombiePose p={1,0};
     if(z->state==Z_RISING) {
@@ -291,6 +297,12 @@ ZombiePose zombie_pose(const Zombie *z) {
         p.y+=fabsf(sinf(z->phase))*(z->kind==VIRAL?.065f:.033f);
         if(z->kind==VIRAL) p.lean+=z->legs?6:11;
         if(z->kind==MUSCLE) p.lean+=3;
+    }
+    if(z->leap>0) p.lean=25;
+    if(z->climbing) { p.lean=-6; p.y=1; }
+    if(z->mounted) {
+        p.y+=(.65f-p.y)*z->grab_pose;
+        p.lean=30*z->grab_pose+z->bite_pose*27;
     }
     p.lean-=z->knock_pose*18;
     if(z->stun>0) { p.y-=.22f; p.lean+=12; }
@@ -355,6 +367,23 @@ int zombie_parts(const Zombie *z,ZombiePart out[10]) {
             out[i].y=i<7?1.62f:1.81f; out[i].z=.20f;
         }
     }
+    if(z->climbing || z->mounted || z->leap>0) {
+        for(int side=0;side<2;side++) {
+            float swing=sinf(z->phase+side*PI);
+            if(z->climbing) {
+                out[5+side].y=1.52f+swing*.19f; out[5+side].angle=42+swing*18;
+                out[7+side].y=1.80f+swing*.27f; out[7+side].z=.28f;
+                out[3+side].y=.55f-swing*.17f; out[3+side].angle=-22+swing*21;
+            } else if(z->mounted) {
+                out[3+side].x=(side?1.f:-1.f)*.28f;
+                out[3+side].y=.64f; out[3+side].angle=-62;
+                out[7+side].y=1.16f; out[7+side].z=.58f; out[7+side].angle=35;
+            } else {
+                out[3+side].angle=-36; out[3+side].y=.57f;
+                out[7+side].y=1.55f; out[7+side].z=.64f;
+            }
+        }
+    }
     out[0].z+=z->bite_pose*.22f; out[0].y-=z->bite_pose*.06f;
     return 9;
 }
@@ -381,7 +410,7 @@ float zombie_ray(const Zombie *z,const float origin[3],const float direction[3],
     if(z->state==Z_UNUSED||z->state==Z_DEAD) return FLT_MAX;
     ZombiePose p=zombie_pose(z);
     float scale=zombie_size(z);
-    float o[]={(origin[0]-z->x)/scale,origin[1]/scale-p.y,(origin[2]-z->z)/scale};
+    float o[]={(origin[0]-z->x)/scale,(origin[1]-zombie_height(z))/scale-p.y,(origin[2]-z->z)/scale};
     float d[]={direction[0]/scale,direction[1]/scale,direction[2]/scale};
     inverse_yaw(o,z->yaw); inverse_yaw(d,z->yaw);
     float a=p.lean*PI/180,y=o[1],zz=o[2];
@@ -443,7 +472,7 @@ static void drop_loot(Enemies *e,const Zombie *z) {
     int ammo=rand01(e)<.01f?12:0;
     if(!cash && !vaccine && !ammo) return;
     for(int i=0;i<MAX_LOOT;i++) if(!(e->loot[i].cash||e->loot[i].vaccine||e->loot[i].ammo)) {
-        e->loot[i]=(Loot){.x=z->x,.z=z->z,.cash=cash,.vaccine=vaccine,.ammo=ammo};
+        e->loot[i]=(Loot){.x=z->x,.z=z->z,.cash=cash,.vaccine=vaccine,.ammo=ammo,.height=z->elevation};
         return;
     }
     unsigned slot=(unsigned)e->kills%MAX_LOOT;
@@ -471,6 +500,8 @@ static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon) {
     } else dead=head || (z->body_hits+=power)>=3;
     if(dead) {
         ZombiePose pose=zombie_pose(z); z->death_lean=pose.lean; z->death_y=pose.y;
+        z->elevation=zombie_height(z);
+        z->leap=0; z->climbing=0;
         z->state=Z_DEAD; z->age=0; e->kills++;
         drop_loot(e,z);
         return 1;
@@ -479,6 +510,7 @@ static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon) {
         z->legs|=region==HIT_OTHER_LEG?2:1;
         if(!z->crippled && (z->kind!=VIRAL || z->legs==3)) {
             z->crippled=1;
+            z->leap=0; z->climbing=0;
             if(z->state!=Z_RISING) { z->state=Z_FALLING; z->age=0; }
         }
     }
@@ -491,7 +523,8 @@ static float tether_ray(const Zombie *z,const float o[3],const float d[3],float 
     if(z->kind!=SLIME || z->held!=2 || z->severed || z->state==Z_DEAD) return limit;
     for(int j=1;j<48;j++) {
         float t=j/48.f;
-        float x=z->x+(z->tether_x-z->x)*t,y=1.21f+(z->tether_y-1.21f)*t;
+        float x=z->x+(z->tether_x-z->x)*t;
+        float origin_y=z->elevation+1.21f,y=origin_y+(z->tether_y-origin_y)*t;
         float zz=z->z+(z->tether_z-z->z)*t;
         float lo[]={x-.12f,y-.12f,zz-.12f},hi[]={x+.12f,y+.12f,zz+.12f};
         float hit=ray_box(o,d,lo,hi);
@@ -499,6 +532,17 @@ static float tether_ray(const Zombie *z,const float o[3],const float d[3],float 
     }
     return limit;
 }
+static void blood_hit(Enemies *e,const float origin[3],const float direction[3],float hit) {
+    BloodImpact *p=&e->impacts[e->impact_cursor++%MAX_BLOOD];
+    *p=(BloodImpact){origin[0]+direction[0]*hit,origin[1]+direction[1]*hit,
+                     origin[2]+direction[2]*hit,0};
+}
+
+void blood_tick(Enemies *e,float dt) {
+    unsigned count=e->impact_cursor<MAX_BLOOD?e->impact_cursor:MAX_BLOOD;
+    for(unsigned i=0;i<count;i++) e->impacts[i].age+=dt;
+}
+
 HitRegion enemies_fire(Enemies *e,Game *g,const World *w) {
     return enemies_fire_team(e,g,w,NULL,0);
 }
@@ -535,7 +579,9 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
         if(w->map==MAP_FOREST && c->deer_alive) {
             float lo[]={c->deer_x-.52f,.13f,c->deer_z-.52f};
             float hi[]={c->deer_x+.52f,1.43f,c->deer_z+.52f};
-            if(ray_box(o,d,lo,hi)<best) {
+            float hit=ray_box(o,d,lo,hi);
+            if(hit<best) {
+                blood_hit(e,o,d,hit);
                 c->deer_alive=0; c->hunted++;
                 e->feedback=.6f; e->last_headshot=0;
                 result=HIT_BODY;
@@ -543,6 +589,7 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
             }
         }
         if(victim) {
+            blood_hit(e,o,d,best);
             static const int damage[WEAPONS]={30,16,38,100};
             *victim->health=*victim->health>damage[g->weapon]?*victim->health-damage[g->weapon]:0;
             *victim->hurt=.45f;
@@ -555,8 +602,8 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
             continue;
         }
         if(index<0) continue;
-        if(region==HIT_NONE) { e->zombies[index].severed=1; e->feedback=.6f; e->last_headshot=0; }
-        else { weapon_damage(e,index,region,g->weapon); result=region; }
+        if(region==HIT_NONE) { blood_hit(e,o,d,best); e->zombies[index].severed=1; e->feedback=.6f; e->last_headshot=0; }
+        else { blood_hit(e,o,d,best); weapon_damage(e,index,region,g->weapon); result=region; }
     }
     if(g->weapon==SNIPER) game_reload(g);
     return result;
@@ -576,7 +623,7 @@ static int clear_segment(const World *w,float x,float z,float tx,float tz,float 
     return 1;
 }
 static int fits(const World *w,const Zombie *z,float x,float zz,float yaw) {
-    if(world_blocked(w,x,zz,z->kind==MUSCLE?.44f:.29f)) return 0;
+    if(world_player_blocked(w,x,EYE_HEIGHT+z->elevation,zz,z->kind==MUSCLE?.44f:.29f)) return 0;
     if(z->state==Z_CRAWLING) {
         float a=yaw*PI/180;
         if(world_blocked(w,x+sinf(a)*.65f,zz+cosf(a)*.65f,.27f) ||
@@ -608,6 +655,99 @@ static void choose_direction(Enemies *e,const World *w,const Game *g,Zombie *z) 
         z->dir_x=dx/len; z->dir_z=dz/len;
     }
 }
+static const Building *target_roof(const World *w,const Game *g) {
+    for(int i=0;i<w->building_count;i++) {
+        const Building *b=&w->buildings[i];
+        if(g->y>=b->height+EYE_HEIGHT-.20f &&
+           fabsf(g->x-b->x)<3.94f && fabsf(g->z-b->z)<3.94f) return b;
+    }
+    return NULL;
+}
+
+static int climb_wall(const World *w,Zombie *z,const Building *roof,float dt) {
+    if(z->climbing) {
+        const Building *b=&w->buildings[z->climbing-1];
+        z->elevation=fminf(b->height,z->elevation+2.4f*dt);
+        z->phase+=dt*10;
+        if(z->elevation>=b->height) {
+            float dx=z->climb_x-z->x,dz=z->climb_z-z->z;
+            float distance=hypotf(dx,dz),step=1.75f*dt;
+            if(distance<=step) {
+                z->x=z->climb_x; z->z=z->climb_z; z->climbing=0;
+            } else { z->x+=dx*step/distance; z->z+=dz*step/distance; }
+        }
+        return 1;
+    }
+    if(!roof || z->elevation>=roof->height-.1f) return 0;
+    float x=z->x-roof->x, zz=z->z-roof->z;
+    int side=fabsf(x)>fabsf(zz);
+    float parallel=side?zz:x, perpendicular=side?x:zz;
+    if(fabsf(parallel)>3.75f || fabsf(perpendicular)<3.27f ||
+       fabsf(perpendicular)>4.85f) return 0;
+    perpendicular=copysignf(3.40f,perpendicular);
+    parallel=clampf(parallel,-2.95f,2.95f);
+    /* O lado direito tem o vao da escada. Usa a faixa de laje lateral. */
+    if(side && perpendicular>0) perpendicular=3.72f;
+    if(!side && parallel>1.53f) parallel=1.35f;
+    z->climb_x=roof->x+(side?perpendicular:parallel);
+    z->climb_z=roof->z+(side?parallel:perpendicular);
+    z->yaw=atan2f(z->climb_x-z->x,z->climb_z-z->z)*180/PI;
+    z->climbing=(int)(roof-w->buildings)+1;
+    return 1;
+}
+
+static int approach_roof(const World *w,Zombie *z,const Building *b) {
+    float best=INFINITY, aim_x=0, aim_z=0;
+    for(int side=0;side<4;side++) {
+        float x=b->x,z_position=b->z;
+        switch(side) {
+        case 0: x-=4.55f; break;
+        case 1: x+=4.55f; break;
+        case 2: z_position-=4.55f; break;
+        default: z_position+=4.55f; break;
+        }
+        float distance=hypotf(x-z->x,z_position-z->z);
+        if(distance<best && clear_segment(w,z->x,z->z,x,z_position,.38f)) {
+            best=distance; aim_x=x; aim_z=z_position;
+        }
+    }
+    if(!isfinite(best) || best<.01f) return 0;
+    z->dir_x=(aim_x-z->x)/best; z->dir_z=(aim_z-z->z)/best;
+    return 1;
+}
+
+static int viral_leap(Enemies *e,const World *w,Zombie *z,int index,Combatant *target,float distance,float dt) {
+    Game *g=target->game;
+    if(z->kind!=VIRAL || z->state!=Z_WALKING || z->legs || z->climbing) { z->leap=0; return 0; }
+    if(z->leap<=0) {
+        if(z->attack_left>0 || distance>3.95f || distance<.68f || !g->grounded ||
+           target->grab->state!=GRAB_NONE || target->grab->cooldown>0 ||
+           fabsf(g->y-EYE_HEIGHT-z->elevation)>.24f) return 0;
+        float dx=g->x-z->x,dz=g->z-z->z;
+        float o[]={z->x,z->elevation+.94f,z->z};
+        float d[]={dx/distance,0,dz/distance};
+        if(world_ray(w,o,d,distance)<distance-.04f) return 0;
+        z->leap_x=g->x-d[0]*.84f; z->leap_z=g->z-d[2]*.84f;
+        z->yaw=atan2f(dx,dz)*180/PI;
+        z->leap=VIRAL_LEAP_TIME;
+        return 1;
+    }
+    float dx=z->leap_x-z->x,dz=z->leap_z-z->z;
+    float far=hypotf(dx,dz), step=fminf(far,6.7f*dt);
+    if(far>.001f) {
+        float x=z->x+dx*step/far,zz=z->z+dz*step/far;
+        if(fits(w,z,x,zz,z->yaw)) { z->x=x; z->z=zz; } else z->leap=dt;
+    }
+    z->leap=fmaxf(0,z->leap-dt);
+    if(z->leap==0) {
+        int primary=target->grab->state==GRAB_NONE;
+        if(grapple_try_zombie(e,w,g,target->grab,*target->health,index)) {
+            if(primary) { target->grab->prone=1; z->mounted=1; }
+        } else z->attack_left=2;
+    }
+    return 1;
+}
+
 void enemies_update(Enemies *e,const World *w,Game *g,float dt) {
     e->feedback=fmaxf(0,e->feedback-dt); e->hurt=fmaxf(0,e->hurt-dt);
     Combatant player={g,&e->grab,&e->health,&e->hurt};
@@ -616,6 +756,7 @@ void enemies_update(Enemies *e,const World *w,Game *g,float dt) {
 
 void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count,float dt) {
     dt=clampf(dt,0,.02f);
+    blood_tick(e,dt);
     Combatant *anchor=NULL;
     for(int i=0;i<count;i++) if(*players[i].health>0) {
         if(!anchor || (anchor->grab->state!=GRAB_NONE && players[i].grab->state==GRAB_NONE))
@@ -650,7 +791,12 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
     for(int i=0;i<MAX_ZOMBIES;i++) {
         Zombie *z=&e->zombies[i]; if(z->state==Z_UNUSED) continue;
         float old=z->age; z->age+=dt; z->flash=fmaxf(0,z->flash-dt);
-        if(z->state==Z_DEAD) { if(z->age>6) z->state=Z_UNUSED; continue; }
+        if(z->state==Z_DEAD) {
+            if(z->age>6) z->state=Z_UNUSED;
+            if(z->elevation>0)
+                z->elevation=fmaxf(world_surface(w,z->x,z->z,z->elevation+.04f),z->elevation-dt*5);
+            continue;
+        }
         if(z->state==Z_RISING) {
             if((int)(old/.085f)!=(int)(z->age/.085f)) dirt_emit(e,z);
             if(z->age>=EMERGE_SECONDS) { z->state=z->crippled?Z_FALLING:Z_WALKING; z->age=0; }
@@ -678,17 +824,25 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
             const Game *player=candidate->game;
             if(*candidate->health<=0) continue;
             float distance=hypotf(player->x-z->x,player->z-z->z);
-            if(distance<best && (candidate==anchor || (distance<12 &&
-               clear_segment(w,z->x,z->z,player->x,player->z,.34f)))) {
+            if(distance<best && (candidate==anchor || (distance<16 &&
+               (target_roof(w,player) || clear_segment(w,z->x,z->z,player->x,player->z,.34f))))) {
                 best=distance; target=candidate;
             }
         }
 
         Game *player=target->game;
+        const Building *roof=target_roof(w,player);
+        if(w->map==MAP_CITY) {
+            if(climb_wall(w,z,roof,dt)) continue;
+            if(z->elevation>0)
+                z->elevation=fmaxf(world_surface(w,z->x,z->z,z->elevation+.12f),z->elevation-dt*7);
+        }
         float dx=player->x-z->x,dz=player->z-z->z,dist=hypotf(dx,dz);
         z->attack_left=fmaxf(0,z->attack_left-dt);
         z->bite_pose=fmaxf(0,z->bite_pose-dt*3);
-        if(dist<(z->kind==SLIME?6.f:1.15f) && player->y<2.35f &&
+        if(viral_leap(e,w,z,i,target,dist,dt)) continue;
+        if(dist<(z->kind==SLIME?6.f:1.15f) &&
+           fabsf(player->y-EYE_HEIGHT-z->elevation)<.55f &&
            clear_segment(w,z->x,z->z,player->x,player->z,.05f)) {
             z->yaw=atan2f(dx,dz)*180/PI;
             if(z->kind==INFECTIOUS && target->grab->state==GRAB_NONE && z->attack_left<=0) {
@@ -700,14 +854,25 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
             if(dist<1.15f) continue;
         }
         z->think_left-=dt;
-        if(z->think_left<=0) { choose_direction(e,w,player,z); z->think_left=.12f; }
+        if(z->think_left<=0) {
+            if(roof && z->elevation<.10f && fabsf(z->x-roof->x)<3.27f &&
+               fabsf(z->z-roof->z)<3.27f) {
+                float side=z->x>=roof->x?1.f:-1.f;
+                Game approach=*player;
+                approach.x=roof->x+side*3.53f; approach.z=z->z;
+                choose_direction(e,w,&approach,z);
+            } else if(z->elevation>0 && roof && z->elevation>=roof->height-.1f && dist>.01f) {
+                z->dir_x=dx/dist; z->dir_z=dz/dist;
+            } else if(!roof || !approach_roof(w,z,roof)) choose_direction(e,w,player,z);
+            z->think_left=.12f;
+        }
         float vx=z->dir_x,vz=z->dir_z;
         /* Separacao local impede todos os agentes de ocuparem o mesmo ponto. */
         for(int j=0;j<MAX_ZOMBIES;j++) if(j!=i) {
             const Zombie *other=&e->zombies[j];
             if(other->state==Z_UNUSED||other->state==Z_DEAD) continue;
             float sx=z->x-other->x,sz=z->z-other->z,d2=sx*sx+sz*sz;
-            if(d2>.0001f && d2<.85f*.85f) { vx+=sx/d2*.25f; vz+=sz/d2*.25f; }
+            if(d2>.0001f && d2<.85f*.85f && fabsf(z->elevation-other->elevation)<.70f) { vx+=sx/d2*.25f; vz+=sz/d2*.25f; }
         }
         float len=hypotf(vx,vz); if(len<.001f) continue;
         vx/=len; vz/=len;
