@@ -1,0 +1,20 @@
+name: Publicar A Casa v0.0.1
+on:
+  push:
+    branches: ['publish/0.0.1']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Conferir instalador e publicar versão estável
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo '6749f9a5495d744f5ba8fc3f7892af60a406263e5b9be21df9811f7c01e257ee  A_Casa_Setup_Clima.exe' | sha256sum -c -
+          gh release create v0.0.1 A_Casa_Setup_Clima.exe --target 8ea3f59465c2620e4da6a308d60d6c17364b3b7a --title "A Casa v0.0.1 — Clima e Parkour" --notes-file RELEASE.md
