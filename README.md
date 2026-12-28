@@ -1,10 +1,20 @@
 # A Casa
 
-Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens e efeitos usam geometria simples, sem modelos ou texturas externas.
+Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens usam geometria simples. As texturas são geradas pelo jogo, sem arquivos externos.
+
+## Clima e movimentação
+
+O ciclo dura oito minutos de simulação. A partida começa de manhã. A primeira chuva começa após 50 segundos, ganha força durante 14 segundos e termina aos 128 segundos. A chuva se repete quatro minutos depois. O sol se põe aos 3 min 20 s, e o dia volta aos 7 min 20 s. O relógio acompanha a troca de mapas. Use esta mesma versão em todos os computadores da sessão.
+
+Os shaders GLSL 1.20 usam um mapa de sombras de 2048 × 2048, iluminação do sol e da lua, clarão dos disparos, nuvens, névoa e reflexos especulares nas superfícies horizontais expostas. A chuva usa um mapa de alturas atualizado quando há destruição. As bordas de cobertura são aproximadas. O efeito de água é visual e não altera a aderência.
+
+Use OpenGL de compatibilidade com suporte a framebuffer, textura de profundidade e shaders. Em máquinas sem esses recursos, o jogo tenta usar a iluminação simplificada com variação de cor, chuva e neblina, sem sombras dinâmicas. Para forçar esse modo, defina a variável de ambiente A_CASA_CLASSICO=1 antes de iniciar o jogo.
+
+Equipe os punhos com **5** e segure **Shift** enquanto se move para ver o balanço alternado dos braços. Quando ganhar velocidade no chão, pressione **C** ou **Ctrl** para deslizar na direção atual. O impulso perde força por até 0,74 segundo. Segure para continuar agachado ou solte para levantar quando houver espaço. Os dois comandos podem ser remapeados. A chaminé passou para **J** no padrão. Se houver conflito com um controle personalizado, confira as atribuições em Configurações.
 
 ## Instalar e jogar no Windows
 
-Execute o instalador `A_Casa_Ondas_Setup.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
+Execute o instalador `A_Casa_Setup_Clima.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
 
 - **Jogo solo** inicia uma partida individual.
 - **Configurações** ajusta a sensibilidade do mouse de 25% a 300%. O jogo guarda o valor para a próxima abertura.
@@ -82,7 +92,7 @@ Uma partida nova começa com seis zumbis. O total aumenta a cada onda. A partir 
 
 ### Rotas e objetivos
 
-Cada onda concluída rende **$50 por jogador conectado**. Nas ondas 5, 15, 25 e seguintes, a equipe escolhe entre buscar recursos na cidade ou caçar na mata. Nas ondas 10, 20, 30 e seguintes, escolhe entre a casa abandonada e a base militar. Vote com **1** ou **2**. A maioria vence assim que todos votarem ou após 30 segundos. Em empate vale o voto do anfitrião. Se ele não votar, vale a opção 1.
+Cada onda concluída rende **$100 por jogador conectado**. Nas ondas 5, 15, 25 e seguintes, a equipe escolhe entre buscar recursos na cidade ou caçar na mata. Nas ondas 10, 20, 30 e seguintes, escolhe entre a casa abandonada e a base militar. Vote com **1** ou **2**. A maioria vence assim que todos votarem ou após 30 segundos. Em empate vale o voto do anfitrião. Se ele não votar, vale a opção 1.
 
 | Destino | Objetivo compartilhado | Armas e recursos |
 |---|---|---|
@@ -91,7 +101,7 @@ Cada onda concluída rende **$50 por jogador conectado**. Nas ondas 5, 15, 25 e 
 | Casa abandonada | Completar as 5 ondas | Pistola, escopeta e armadilhas |
 | Base militar | Completar as 5 ondas com apenas zumbis especiais | Todas as armas |
 
-Na cidade, lojas de roupa, padarias, conveniências e escritórios têm móveis próprios e entradas voltadas para a rua. As escadas internas dão acesso aos terraços. Os zumbis podem escalar as fachadas para chegar a quem estiver no alto.
+Na cidade, lojas de roupa, padarias, conveniências e escritórios têm móveis próprios e entradas voltadas para a rua. Os prédios têm de 6,75 a 8,10 metros. As escadas internas dão acesso aos terraços, e os zumbis podem escalar as fachadas. Ao ultrapassar o beiral, o jogador cai até o solo e pode continuar se movendo.
 
 O mapa novo começa com 30 segundos de preparação. Na cidade e na mata, se o objetivo estiver incompleto após a quinta onda do local, a equipe tem até 60 segundos para terminá-lo. A expedição acaba se o prazo vencer. Armas fora da lista do mapa ficam no inventário e podem voltar a ser equipadas em outro destino.
 
@@ -105,7 +115,7 @@ Caminhe sobre o dinheiro para coletá-lo. Cada zumbi abatido tem 1% de chance de
 | Viral | $3 | Corre, manca após o primeiro acerto na perna e rasteja após um acerto na outra. Cai com três tiros na cabeça. |
 | Gosmento | $5 | Puxa a vítima por um tentáculo, que o parceiro pode cortar com um disparo. |
 | Musculoso | $10 | Maior e mais lento. Aguenta 12 tiros no corpo ou 8 na cabeça. Se agarrar alguém, quatro acertos na cabeça durante o agarrão interrompem o ataque e o atordoam por três segundos. |
-| Infeccioso | $3 | Morde ao encostar e transmite a infecção sem matar. |
+| Infeccioso | $3 | Ao morder, pode transmitir a infecção ou transformar o jogador em híbrido. |
 
 | Arma | Preço | Munição | Funcionamento |
 |---|---:|---:|---|
@@ -115,6 +125,22 @@ Caminhe sobre o dinheiro para coletá-lo. Cada zumbi abatido tem 1% de chance de
 | AWP | $600 | $150 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
 
 Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão em todos os PCs. O protocolo de quatro jogadores mudou em relação à edição anterior.
+
+## Punhos, híbridos e destruição
+
+Use **5** para trocar entre a arma e os punhos. **1 a 4** também selecionam armas já compradas. Configure os botões em Configurações → Controles. Segure o botão esquerdo para encadear cruzado de esquerda, cruzado de direita e uppercut. Aproxime-se para acompanhar o recuo do alvo. Após uma pausa, a sequência volta ao primeiro cruzado. Durante a reação, o corpo tenta apoiar os pés e recuperar a postura antes de cair. Os socos em aliados não tiram vida.
+
+Cada mordida do Infeccioso em um jogador humano tem 30% de chance de gerar um híbrido. Cada tipo tem 10% de chance por mordida. Nos outros 70%, vale a infecção comum. A transformação encerra a infecção comum e dura até o reinício da partida. Híbridos continuam usando armas e podem atravessar mapas sem perder os poderes.
+
+| Tipo | Como usar |
+|---|---|
+| Musculoso | Equipe os punhos e ataque. Os golpes têm mais força, arrancam braços e podem explodir a cabeça em um golpe fatal. |
+| Gosmento | Com punhos, mire e segure o botão direito. Mova a câmera para balançar o alvo e solte para arremessar. Choques fortes ferem zumbis e podem separar membros. Também funciona em aliados livres. |
+| Viral | Segure Shift para correr a 13 m/s e use espaço para saltar mais alto. Com os punhos, mire em um zumbi e pressione o botão direito para saltar sobre ele. Contra um Musculoso, o ataque é direcionado às costas e ao pescoço. |
+
+Paredes, portas, escadas e coberturas são divididas em seções. Tiros e socos acumulam dano. Um corpo arremessado com velocidade suficiente pode abrir uma passagem de uma vez. A madeira cede antes da alvenaria. As partes soltas giram, caem e geram estilhaços ao atingir o piso. O anfitrião determina as aberturas e os impactos. Os efeitos visuais dos destroços são calculados em cada PC e desaparecem após alguns segundos.
+
+A destruição é local. O jogo remove peças imediatamente acima de alguns apoios destruídos, sem calcular o colapso integral de um edifício. Terreno e limites externos permanecem fixos. As aberturas persistem entre as ondas do mesmo mapa. Reiniciar ou mudar de mapa restaura as construções. Todos os jogadores precisam atualizar o jogo para a mesma versão.
 
 ## Agarrão e quick time event
 
@@ -137,6 +163,14 @@ Após uma aproximação de 0,45 s, começa o desafio:
 
 Para testar o agarrão comum, deixe um zumbi comum se aproximar durante a onda.
 
+## Chute e ferimentos
+
+Em combate, aperte **E** para chutar um zumbi à sua frente a até **3,2 m**. O pé primeiro recua, avança até o ponto de contato e depois recolhe. O impulso começa quando a bota chega ao alvo. Portas, reanimação, agarrões e surto têm prioridade quando disponíveis.
+
+Ao cair por um chute ou por um disparo fatal, o zumbi conserva a aparência e a pose que tinha no impacto. Durante a queda, as pernas se articulam em coxas e canelas. Joelhos e cotovelos dobram em direções opostas dentro de faixas angulares aproximadas. Pescoço, quadris e ombros têm limites de movimento próprios. Cabeça, tronco, braços e pernas colidem entre si, com membros separados e com peças de outros ragdolls. Os contatos transferem impulso. Quando um corpo em movimento atinge outro zumbi com força suficiente, o segundo também pode cair e derrubar o próximo. Paredes impedem a propagação. Um zumbi que sobrevive se levanta ou volta a rastejar.
+
+Os tiros deixam feridas separadas na mesma peça do corpo. Acertar novamente a mesma área aprofunda a lesão, expondo carne e osso. Os ferimentos permanecem no cadáver e novos tiros ainda deixam marcas sem contabilizar outro abate. Impactos fortes ou repetidos podem separar membros. No multiplayer, o anfitrião simula o contato, as quedas e os ferimentos. Todos precisam usar a mesma versão.
+
 ## Arma, dano e zumbis
 
 | Região atingida | Resultado |
@@ -152,23 +186,40 @@ A pistola tem 12 balas por carregador, 48 de reserva inicial, cadência de 0,23 
 
 A primeira tentativa de spawn ocorre após meio segundo. Conforme a onda avança, o intervalo entre tentativas cai de cerca de 1,5 s até 0,5 s. Há 32 posições simultâneas, compartilhadas com cadáveres ainda visíveis. Zumbis restantes entram conforme houver espaço.
 
-Os pontos são sorteados entre 8 e 23 m do jogador, em solo externo livre e com caminho alcançável. O zumbi leva 3 s para emergir, com braços cavando, subida gradual, monte de terra, rachaduras e partículas. Apenas as partes já expostas podem ser atingidas. Depois de sair, persegue o jogador com navegação em grade e desvio de obstáculos. Caminha a 1,5 m/s ou rasteja a 0,62 m/s. Não abre portas.
+Os pontos são sorteados entre 8 e 23 m do jogador, em solo externo livre e com caminho alcançável. O zumbi leva 3 s para emergir, com braços cavando, subida gradual, monte de terra, rachaduras e partículas. Apenas as partes já expostas podem ser atingidas. Depois de sair, persegue o jogador com navegação em grade e desvio de obstáculos. Caminha a 1,5 m/s ou rasteja a 0,62 m/s. Na casa abandonada, os zumbis podem empurrar a porta e usar a escada para perseguir jogadores no segundo andar.
 
-Cadáveres ficam por alguns segundos e afundam; o slot é liberado após 6 s. T reinicia mapa, vida, arma, inimigos, QTE e sangue. A partida volta para a primeira onda.
+Cadáveres permanecem por alguns segundos. O slot é liberado após 6 s. T reinicia mapa, vida, arma, inimigos, QTE e sangue. A partida volta para a primeira onda.
 
 ## Controles
+
+Em **Configurações → Controles**, clique em uma ação e pressione uma letra, número, seta, Shift, Ctrl, espaço ou botão do mouse. Uma tecla já ocupada troca de função com a anterior. Esc cancela a captura. As alterações ficam salvas no mesmo arquivo da sensibilidade. O menu continua usando o clique esquerdo e Esc.
+
+Segure Shift enquanto se move para correr a 8 m/s. Para dar uma voadora, corra, pule e aperte E no ar. O impulso inicial vale 2,5 vezes o de um chute comum. A distância depende de obstáculos e de colisões. Portas e resgates próximos têm prioridade sobre o chute.
+
+No multiplayer, o chute derruba o aliado sem descontar vida. Durante a queda, use o mouse para girar a câmera em terceira pessoa. A recuperação começa após tocar o chão e leva cerca de 0,42 s. Ao terminar, a visão retorna à primeira pessoa. Jogadores em surto, agarrados ou já caídos ficam protegidos do chute. Todos os PCs devem instalar a mesma versão.
+
+Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando restam até três inimigos na onda ou após 60 segundos de combate. O limite de três inclui os que ainda vão surgir. A preparação não conta para o tempo.
+
+### Teclas padrão
 
 | Entrada | Ação |
 |---|---|
 | WASD | Mover |
+| Shift | Segurar para correr |
+| G | Arrastar ou soltar aliado caído |
+| 1 a 4 | Equipar arma |
 | Mouse | Olhar |
 | Clique esquerdo | Atirar ou selecionar uma opção de menu |
 | R | Recarregar |
+| 5 | Alternar entre punhos e arma |
+| Botão esquerdo com punhos | Socar ou manter sequência |
+| Botão direito com punhos | Tentáculo do Gosmento ou salto do Viral |
 | Espaço | Pular |
-| E | Abrir/fechar a porta próxima; durante o agarrão, apertar repetidamente para escapar |
+| E | Chutar em combate, interagir com portas, segurar para reanimar ou apertar repetidamente para escapar de um agarrão |
 | B / V | Abrir a loja / votar para encerrar a preparação |
 | T | Reiniciar a partida |
-| C | Reiniciar animação da chaminé |
+| C ou Ctrl | Segurar para agachar. Pressionar durante uma corrida para deslizar. |
+| J | Reiniciar animação da chaminé |
 | F | Emitir fumaça |
 | H | Mostrar/ocultar ajuda |
 | Esc | Abrir o menu de pausa ou retomar |
@@ -258,7 +309,7 @@ ctest --test-dir build-tests --output-on-failure
 
 Ajuste `QTE_TAPS` e `QTE_SECONDS` em `grapple.h` para mudar a dificuldade. Outros tempos das fases estão no mesmo arquivo.
 
-As animações são procedurais com blocos, adequadas ao escopo pequeno da apresentação. As colisões são horizontais com chão e teto simples: não há escadas, andares, terreno irregular ou animação esquelética. A navegação e o corpo rastejante usam aproximações que podem limitar o deslocamento em espaços apertados.
+As animações são procedurais. A física dos zumbis usa limites articulares, volumes de colisão orientados para as peças do corpo e colisões aproximadas com o cenário. A navegação em grade e o corpo rastejante podem limitar o deslocamento em espaços apertados.
 
 Referências de configuração: [FreeGLUT](https://freeglut.sourceforge.net/docs/api.php), [MSYS2](https://www.msys2.org/docs/environments/) e [pacote FreeGLUT UCRT64](https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-freeglut).
 

@@ -144,7 +144,7 @@ void grapple_update_player(Enemies *e,const World *w,Game *victim,Game *attacker
     }
     case GRAB_BITE:
         if(q->age>=GRAB_BITE_SECONDS) {
-            if(!victim->infected) { victim->infected=1; victim->infection_clock=22; }
+            if(!victim->hybrid && !victim->infected) { victim->infected=1; victim->infection_clock=22; }
             e->hurt=.35f;
             grapple_cancel_player(q);
         }
@@ -296,7 +296,7 @@ void grapple_update(Enemies *e,const World *w,Game *g,float dt) {
 }
 PlayerView grapple_view(const Enemies *e,const Game *g) {
     const Grapple *q=&e->grab;
-    PlayerView v={g->x,g->y,g->z,g->yaw,g->pitch,0};
+    PlayerView v={g->x,game_eye(g),g->z,g->yaw,g->pitch,0};
     if(q->state==GRAB_NONE && infection_warning(g)) {
         float pose=infection_warning_pose(g);
         v.pitch=g->pitch+(-55-g->pitch)*pose;

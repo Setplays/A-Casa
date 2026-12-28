@@ -6,14 +6,14 @@
 #include <stdint.h>
 
 #define LAN_PORT 27840
-#define LAN_FRAME 16384
-#define LAN_PLAYERS 4
+#define LAN_FRAME 49152
+#define LAN_PLAYERS PARTY_SIZE
 #define LAN_MOVE_HISTORY 42
 #define LAN_TICK (1.0f/120)
 #define LAN_REVIVE_SECONDS 3.0f
 enum { LAN_OFF, LAN_HOST, LAN_GUEST };
 enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_FIRE=32,
-       LAN_REVIVE=64, LAN_DRAG=128, LAN_ROUTE_A=256, LAN_ROUTE_B=512 };
+       LAN_REVIVE=64, LAN_DRAG=128, LAN_ROUTE_A=256, LAN_ROUTE_B=512, LAN_SPRINT=1024, LAN_ALT=2048, LAN_FISTS=4096, LAN_ALT_PRESS=8192, LAN_DUCK=16384 };
 
 typedef struct {
     float yaw, pitch, forward, side;
@@ -53,7 +53,7 @@ typedef struct {
 typedef struct {
     uint32_t id,step;
     float yaw,forward,side;
-    int jump;
+    int jump,sprint,duck;
 } LanMove;
 
 typedef struct {

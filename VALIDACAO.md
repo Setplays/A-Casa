@@ -1,3 +1,23 @@
+# Clima e movimentação — 28/12/2026
+
+As seis suítes de lógica passaram em Linux. Os testes adicionais cobrem o deslize contra uma parede, a altura sob uma viga e o retorno à posição em pé. A suíte TCP local conferiu a posição agachada, o deslize e o relógio do convidado em relação ao anfitrião.
+
+A integração gráfica passou no Mesa com shaders ativos e no modo clássico forçado. Os testes usam os callbacks de C, Shift e Ctrl, verificam a chuva diurna, a noite seca e a remoção sucessiva do telhado e do teto. Os dois testes de renderização de cinco quadros retornaram erro OpenGL zero. Foram inspecionadas capturas externas, internas e da cidade.
+
+O instalador x64 foi gerado com MinGW-w64 e NSIS e conferido por extração. A execução nativa no Windows, o desempenho em GPUs físicas e a conexão entre computadores separados não foram testados.
+
+# Atualização Híbridos — 23/12/2026
+
+Os testes foram executados em Linux com GCC, FreeGLUT, Mesa e servidor gráfico virtual.
+
+- As seis suítes de lógica de `make test` e a suíte gráfica `make test-integration` passaram. Os dois testes de cinco quadros terminaram com erro OpenGL zero.
+- Em `tests/test_hybrids.c`, um zumbi saiu da área externa e alcançou o jogador nos dois pisos da casa abandonada. O teste de corrida percorreu as escadas dos 16 prédios nos dois sentidos, incluindo uma posição forçada dentro dos degraus.
+- Em 10 mil mordidas, ocorreram 6.937 infecções comuns, 1.024 transformações em Viral, 1.021 em Musculoso e 1.018 em Gosmento. A suíte também exercitou cruzados, uppercut, impacto de aliado contra parede, tentáculo, colisão com o chão e salto contra inimigo comum e gigante. A execução com AddressSanitizer e UndefinedBehaviorSanitizer passou com a detecção de vazamentos desativada.
+- A suíte TCP local verificou o tentáculo contra jogador, soltura, estado híbrido, destruição do mapa e restauração ao reiniciar.
+- O binário Windows x64 foi compilado com MinGW-w64. A integridade do instalador NSIS foi verificada por extração e comparação do binário e da licença. Não houve execução em Windows nem teste em computadores físicos separados.
+
+## Histórico de versões anteriores
+
 # Verificação de A Casa — agarramento e QTE
 
 Verificado em 18/11/2026, Linux x86_64, GCC, FreeGLUT e Mesa por software.

@@ -27,9 +27,9 @@ static void test_expedition(void) {
     enemies_init(&e,13); wave_start(&e);
     e.wave.number=10; e.wave.pending=0;
     wave_tick(&e,&map,team,2,0,.01f);
-    assert(players[0].wallet==50 && players[1].wallet==50);
+    assert(players[0].wallet==100 && players[1].wallet==100);
     wave_tick(&e,&map,team,2,3,.01f);
-    assert(e.wave.rest>59 && players[0].wallet==50 && e.campaign.phase==ROUTE_PLAY);
+    assert(e.wave.rest>59 && players[0].wallet==100 && e.campaign.phase==ROUTE_PLAY);
     for(int i=0;i<map.supply_count;i++) {
         players[0].x=map.supplies[i].x; players[0].z=map.supplies[i].z;
         assert(!world_blocked(&map,players[0].x,players[0].z,.38f));
@@ -119,6 +119,22 @@ static void test_city_rooftops(void) {
         for(int j=0;j<168;j++) game_move(&player,&city,1.f/120,1,0,0);
         assert(player.y>b->height+1.67f && player.grounded);
     }
+    /* Parar logo depois do beiral: as fachadas nao seguram o jogador no ar. */
+    const float direction[4][2]={{1,0},{0,1},{-1,0},{0,-1}};
+    for(int i=0;i<city.building_count;i++) for(int side=0;side<4;side++) {
+        const Building *b=&city.buildings[i];
+        float x=direction[side][0],z=direction[side][1];
+        game_init(&player);
+        player.x=b->x+x*3.7f; player.z=b->z+z*3.7f;
+        player.y=b->height+EYE_HEIGHT;
+        player.yaw=atan2f(z,x)*180/PI;
+        for(int j=0;j<22;j++) game_move(&player,&city,1.f/120,1,0,0);
+        assert(!player.grounded);
+        for(int j=0;j<160;j++) game_move(&player,&city,1.f/120,0,0,0);
+        assert(player.grounded && fabsf(player.y-EYE_HEIGHT)<.02f);
+        for(int j=0;j<10;j++) game_move(&player,&city,1.f/120,1,0,0);
+        assert(hypotf(player.x-b->x,player.z-b->z)>5);
+    }
     assert(kinds==15);
     const Building *b=&city.buildings[0];
     game_init(&player); player.x=b->x-.7f; player.z=b->z;
@@ -160,7 +176,7 @@ int main(void) {
     Grapple pull=e.grab; e.grab=(Grapple){.owner=-1};
     enemies_fire(&e,&a,&w); assert(z->severed);
     e.grab=pull; grapple_update(&e,&w,&b,.015f); assert(!grapple_busy(&e));
-    z=target(INFECTIOUS); a.z=.95f;
+    z=target(INFECTIOUS); e.random_state=1000; a.z=.95f;
     enemies_update(&e,&w,&a,.01f); assert(a.infected && e.health==100 && !grapple_busy(&e));
     a.infection_clock=2; b.z=1.1f;
     assert(infection_tick(&e,&a,&b,&w,0,.01f) && infection_warning(&a) && !a.frenzy);

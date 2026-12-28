@@ -3,6 +3,7 @@
 #include <math.h>
 #include <string.h>
 #include <float.h>
+#include <stdlib.h>
 static float clampf(float v,float a,float b) { return fmaxf(a,fminf(b,v)); }
 static float rand01(Enemies *e) {
     e->random_state=1664525u*e->random_state+1013904223u;
@@ -43,6 +44,11 @@ void wave_start(Enemies *e) {
     e->wave=(Wave){.enabled=1,.number=1,.pending=6,.players=1};
     e->spawn_left=.5f; e->spawning=1;
 }
+int wave_highlight(const Enemies *e) {
+    const Wave *wave=&e->wave;
+    return wave->enabled && wave->rest<=0 && e->campaign.phase==ROUTE_PLAY &&
+        (wave->elapsed>=60 || enemies_alive(e)+wave->pending<=3);
+}
 void wave_tick(Enemies *e,const World *world,Game *const players[],int slots,unsigned votes,float dt) {
     Wave *w=&e->wave;
     int count=0;
@@ -57,6 +63,8 @@ void wave_tick(Enemies *e,const World *world,Game *const players[],int slots,uns
     w->players=count;
     Campaign *c=&e->campaign;
     if(c->phase!=ROUTE_PLAY) return;
+    if(w->rest<=0) w->elapsed+=dt;
+    else w->elapsed=0;
     if(w->rest>0) {
         int checkpoint=w->number%5==0;
         int objective=world->map==MAP_CITY?(c->food>=15 && c->water>=10):
@@ -81,7 +89,7 @@ void wave_tick(Enemies *e,const World *world,Game *const players[],int slots,uns
     } else if(w->pending==0 && enemies_alive(e)==0) {
         e->spawning=0; w->rest=WAVE_BREAK; w->votes=0;
         for(int i=0;i<slots;i++) if(players[i]) {
-            players[i]->wallet+=50;
+            players[i]->wallet+=100;
             memset(players[i]->ammo_taken,0,sizeof players[i]->ammo_taken);
         }
     }
@@ -194,23 +202,75 @@ float zombie_size(const Zombie *z) { return z->kind==MUSCLE?1.38f:z->kind==VIRAL
 void enemies_rebuild_nav(Enemies *e,const World *w,const Game *g) {
     /* Campo de distancias compartilhado: um BFS para todos os inimigos.
        Reconsulta portas a cada 0.5 s; arestas tambem precisam estar livres. */
-    int dirty=!e->nav_valid;
+    Game goal=*g;
+    if(w->map==MAP_MANSION) {
+        int up=g->y-EYE_HEIGHT>1.45f;
+        if(up) { goal.x=0; goal.z=-1.5f; }
+        if(w->houses[0].open!=2 && w->houses[0].door<.78f && fabsf(g->x)<9 && fabsf(g->z)<7) {
+            goal.x=0; goal.z=8;
+        }
+        /* Campo superior separado. Apenas o patamar norte liga os andares. */
+        int start=-1,head=0,tail=0;
+        float best=FLT_MAX;
+        for(int i=0;i<41*33;i++) {
+            float x=(i%41-20)*.5f,z=(i/41-16)*.5f;
+            e->upstairs[i]=-2;
+            if(world_surface(w,x,z,3.01f)<2.95f || world_player_blocked(w,x,4.7f,z,.35f)) continue;
+            e->upstairs[i]=-1;
+            float d=hypotf(x-(up?g->x:0),z-(up?g->z:-6.f));
+            if(d<best) { best=d; start=i; }
+        }
+        if(start>=0) { e->upstairs[start]=0; e->queue[tail++]=start; }
+        while(head<tail) {
+            int n=e->queue[head++];
+            for(int j=0;j<4;j++) {
+                int v=n+(int[]){1,-1,41,-41}[j];
+                if(v<0 || v>=41*33 || e->upstairs[v]!=-1) continue;
+                e->upstairs[v]=e->upstairs[n]+1;
+                e->queue[tail++]=v;
+            }
+        }
+        g=&goal;
+    }
+    int dirty=!e->nav_valid || w->damage_id!=e->nav_damage;
+    e->nav_damage=w->damage_id;
     for(int i=0;i<w->house_count;i++)
         if(fabsf(e->nav_doors[i]-w->houses[i].door)>.001f) dirty=1;
     if(dirty) {
-        for(int i=0;i<NAV_CELLS;i++) {
-            e->blocked[i]=(unsigned char)world_blocked(w,cell_x(i),cell_z(i),.34f);
-            e->edges[i]=0;
+        enum { GRID=2*NAV_SIZE-1 };
+        unsigned char blocked[GRID][GRID]={{0}};
+        for(int i=0;i<w->box_count;i++) {
+            const Box *p=&w->boxes[i];
+            if(p->solid!=BOX_GROUND || p->y-p->sy*.5f>=1.8f) continue;
+            int x0=(int)fmaxf(0,(MAP_EDGE+p->x-p->sx*.5f-.35f)*4);
+            int x1=(int)fminf(GRID-1,(MAP_EDGE+p->x+p->sx*.5f+.35f)*4);
+            int z0=(int)fmaxf(0,(MAP_EDGE+p->z-p->sz*.5f-.35f)*4);
+            int z1=(int)fminf(GRID-1,(MAP_EDGE+p->z+p->sz*.5f+.35f)*4);
+            for(int z=z0;z<=z1;z++) for(int x=x0;x<=x1;x++) {
+                float dx=fmaxf(0,fabsf(x*.25f-MAP_EDGE-p->x)-p->sx*.5f);
+                float dz=fmaxf(0,fabsf(z*.25f-MAP_EDGE-p->z)-p->sz*.5f);
+                if(dx*dx+dz*dz<.34f*.34f) blocked[z][x]=1;
+            }
+        }
+        for(int i=0;i<w->house_count;i++) {
+            const House *h=&w->houses[i];
+            int cx=(int)((h->x+MAP_EDGE)*4),cz=(int)((h->z+h->d*.5f+MAP_EDGE)*4);
+            for(int z=cz-9;z<=cz+4;z++) for(int x=cx-6;x<=cx+6;x++)
+                if(z>=0 && x>=0 && z<GRID && x<GRID && door_blocked(h,h->door,x*.25f-MAP_EDGE,z*.25f-MAP_EDGE,.34f))
+                    blocked[z][x]=1;
+        }
+        for(int n=0;n<NAV_CELLS;n++) {
+            int x=(n%NAV_SIZE)*2,z=(n/NAV_SIZE)*2;
+            e->blocked[n]=x<2 || z<2 || x>=GRID-2 || z>=GRID-2 || blocked[z][x];
+            e->edges[n]=0;
         }
         for(int n=0;n<NAV_CELLS;n++) if(!e->blocked[n]) {
-            /* Testa cada aresta uma vez e registra os dois sentidos. */
+            int x=(n%NAV_SIZE)*2,z=(n/NAV_SIZE)*2;
             for(int d=1;d<=3;d+=2) {
-                int v=neighbor(n,d); if(v<0||e->blocked[v]) continue;
-                float mx=(cell_x(n)+cell_x(v))*.5f,mz=(cell_z(n)+cell_z(v))*.5f;
-                if(!world_blocked(w,mx,mz,.34f)) {
-                    e->edges[n]|=(unsigned char)(1u<<d);
-                    e->edges[v]|=(unsigned char)(1u<<(d-1));
-                }
+                int v=neighbor(n,d);
+                if(v<0 || e->blocked[v] || blocked[z+(d==3)][x+(d==1)]) continue;
+                e->edges[n]|=(unsigned char)(1u<<d);
+                e->edges[v]|=(unsigned char)(1u<<(d-1));
             }
         }
         for(int i=0;i<w->house_count;i++) e->nav_doors[i]=w->houses[i].door;
@@ -405,31 +465,817 @@ static void inverse_yaw(float v[3],float degrees) {
     float a=degrees*PI/180,x=v[0],z=v[2];
     v[0]=cosf(a)*x-sinf(a)*z; v[2]=sinf(a)*x+cosf(a)*z;
 }
-float zombie_ray(const Zombie *z,const float origin[3],const float direction[3],HitRegion *region) {
-    *region=HIT_NONE;
-    if(z->state==Z_UNUSED||z->state==Z_DEAD) return FLT_MAX;
-    ZombiePose p=zombie_pose(z);
-    float scale=zombie_size(z);
-    float o[]={(origin[0]-z->x)/scale,(origin[1]-zombie_height(z))/scale-p.y,(origin[2]-z->z)/scale};
-    float d[]={direction[0]/scale,direction[1]/scale,direction[2]/scale};
-    inverse_yaw(o,z->yaw); inverse_yaw(d,z->yaw);
-    float a=p.lean*PI/180,y=o[1],zz=o[2];
-    o[1]=cosf(a)*y+sinf(a)*zz+1; o[2]=-sinf(a)*y+cosf(a)*zz;
-    y=d[1]; zz=d[2]; d[1]=cosf(a)*y+sinf(a)*zz; d[2]=-sinf(a)*y+cosf(a)*zz;
-    ZombiePart parts[10]; int n=zombie_parts(z,parts); float best=FLT_MAX;
-    for(int i=0;i<n;i++) {
-        ZombiePart *b=&parts[i];
-        float angle=b->angle*PI/180,cosine=cosf(angle),sine=sinf(angle);
-        float y=o[1]-b->y,z=o[2]-b->z;
-        float origin_part[]={o[0]-b->x,cosine*y+sine*z,-sine*y+cosine*z};
-        float direction_part[]={d[0],cosine*d[1]+sine*d[2],-sine*d[1]+cosine*d[2]};
-        float lo[]={-b->sx/2,-b->sy/2,-b->sz/2};
-        float hi[]={b->sx/2,b->sy/2,b->sz/2};
-        float t=ray_box(origin_part,direction_part,lo,hi);
-        if(t<best) { best=t; *region=b->region; }
+/* As pernas visuais continuam inteiras na locomocao. Durante a queda,
+   cada perna tem uma coxa e uma canela articuladas no joelho. */
+static const int rag_parent[RAGDOLL_PARTS]={1,2,-1,2,2,1,1,5,6,3,4};
+static const float rag_mass[RAGDOLL_PARTS]={4,22,12,7,7,3,3,2,2,4,4};
+static const float rag_radius[RAGDOLL_PARTS]={.20f,.23f,.16f,.10f,.10f,.11f,.11f,.085f,.085f,.10f,.10f};
+
+int zombie_rag_piece(int index) {
+    return index>=ZOMBIE_PARTS?index-6:index;
+}
+
+static unsigned rag_expand(unsigned bits) {
+    return bits|((bits&((1u<<3)|(1u<<4)))<<6);
+}
+
+unsigned zombie_rag_mask(const Zombie *z) {
+    return z->ragdoll?(1u<<RAGDOLL_PARTS)-1:rag_expand(z->detached);
+}
+
+static int rag_detached(const Zombie *z,int index) {
+    return (z->detached&(1u<<zombie_rag_piece(index)))!=0;
+}
+
+static int rag_leg(int index) {
+    return index==3 || index==4 || index>=ZOMBIE_PARTS;
+}
+
+static void rag_half_leg(int index,ZombiePart *part) {
+    if(!rag_leg(index)) return;
+    float offset=part->sy*(index>=ZOMBIE_PARTS?-.25f:.25f);
+    float angle=part->angle*PI/180;
+    part->y+=offset*cosf(angle);
+    part->z+=offset*sinf(angle);
+    part->sy*=.5f;
+}
+
+static void part_axes(float yaw,float lean,float angle,float axes[3][3]) {
+    yaw*=PI/180; float pitch=(lean+angle)*PI/180;
+    float c=cosf(yaw),s=sinf(yaw),p=cosf(pitch),q=sinf(pitch);
+    memcpy(axes,(float[3][3]){{c,0,-s},{s*q,p,c*q},{s*p,-q,c*p}},sizeof(float[3][3]));
+}
+
+void zombie_part_frame(const Zombie *z,const ZombiePart *part,float point[3],float axes[3][3]) {
+    ZombiePose pose=zombie_pose(z);
+    float root[3][3],scale=zombie_size(z);
+    part_axes(z->yaw,pose.lean,0,root);
+    float offset[]={part->x,part->y-1,part->z};
+    float origin[]={z->x,zombie_height(z)+pose.y*scale,z->z};
+    for(int k=0;k<3;k++)
+        point[k]=origin[k]+scale*(root[0][k]*offset[0]+root[1][k]*offset[1]+root[2][k]*offset[2]);
+    part_axes(z->yaw,pose.lean,part->angle,axes);
+}
+
+static float length3(const float v[3]) {
+    return sqrtf(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);
+}
+
+static float dot3(const float a[3],const float b[3]) {
+    return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+}
+
+static void cross3(const float a[3],const float b[3],float out[3]) {
+    out[0]=a[1]*b[2]-a[2]*b[1];
+    out[1]=a[2]*b[0]-a[0]*b[2];
+    out[2]=a[0]*b[1]-a[1]*b[0];
+}
+
+static float unit3(float v[3]) {
+    float length=length3(v);
+    if(length>.0001f) for(int k=0;k<3;k++) v[k]/=length;
+    return length;
+}
+
+/* Transporta o referencial original pelo giro minimo da articulacao. Um
+   impulso altera apenas a velocidade, portanto a primeira pose e identica. */
+static void transport_axes(const float rest[3],const float current[3],float axes[3][3]) {
+    float cross[3]; cross3(rest,current,cross);
+    float cosine=dot3(rest,current);
+    if(cosine<-.999f) {
+        const float other[]={fabsf(rest[0])<.8f?1.f:0.f,fabsf(rest[0])<.8f?0.f:1.f,0};
+        cross3(rest,other,cross); unit3(cross);
+        for(int i=0;i<3;i++) {
+            float projection=2*dot3(cross,axes[i]);
+            for(int k=0;k<3;k++) axes[i][k]=projection*cross[k]-axes[i][k];
+        }
+        return;
+    }
+    for(int i=0;i<3;i++) {
+        float linear[3],quadratic[3];
+        cross3(cross,axes[i],linear); cross3(cross,linear,quadratic);
+        for(int k=0;k<3;k++) axes[i][k]+=linear[k]+quadratic[k]/(1+cosine);
+    }
+}
+
+static void rag_joint_direction(const Zombie *z,int index,float direction[3]) {
+    /* As canelas acompanham o joelho e as coxas acompanham o quadril.
+       A pelve acompanha a coluna inferior mesmo com uma perna separada. */
+    int parent=index==2?1:rag_parent[index];
+    if(rag_detached(z,index) && !rag_detached(z,parent)) {
+        memset(direction,0,3*sizeof(float));
+        return;
+    }
+    const float *part=z->rag_points[index].pos,*joint=z->rag_points[parent].pos;
+    for(int k=0;k<3;k++) direction[k]=part[k]-joint[k];
+    unit3(direction);
+}
+
+static void rag_carry(const Zombie *z,const float from[3],float to[3]) {
+    const float (*rest)[3]=z->rag_points[1].basis;
+    const float (*current)[3]=z->rag_frame;
+    float x=dot3(rest[0],from),y=dot3(rest[1],from),zz=dot3(rest[2],from);
+    for(int k=0;k<3;k++) to[k]=x*current[0][k]+y*current[1][k]+zz*current[2][k];
+}
+
+void zombie_rag_box(const Zombie *z,int index,ZombiePart *part,float axes[3][3]) {
+    const RagdollPoint *p=&z->rag_points[index];
+    part->x=p->pos[0]; part->y=p->pos[1]; part->z=p->pos[2]; part->sy=p->sy;
+    if(rag_detached(z,index)) {
+        int leg_pair=rag_leg(index);
+        int root=leg_pair?zombie_rag_piece(index):index;
+        const RagdollPoint *rotation=&z->rag_points[root];
+        if(leg_pair) {
+            const float *upper=z->rag_points[root].pos,*lower=z->rag_points[root+6].pos;
+            float joint[]={upper[0]-lower[0],upper[1]-lower[1],upper[2]-lower[2]};
+            memcpy(axes,p->basis,sizeof p->basis);
+            if(unit3(joint)>.0001f) transport_axes(rotation->basis[1],joint,axes);
+        } else {
+            float angle=p->spin*PI/180,c=cosf(angle),s=sinf(angle);
+            for(int k=0;k<3;k++) {
+                axes[0][k]=p->basis[0][k];
+                axes[1][k]=p->basis[1][k]*c+p->basis[2][k]*s;
+                axes[2][k]=p->basis[2][k]*c-p->basis[1][k]*s;
+            }
+        }
+        return;
+    }
+    float transported[3],joint[3];
+    for(int k=0;k<3;k++) rag_carry(z,p->basis[k],axes[k]);
+    if(index>=ZOMBIE_PARTS) {
+        int thigh=index-6;
+        ZombiePart upper={0};
+        float thigh_axes[3][3];
+        zombie_rag_box(z,thigh,&upper,thigh_axes);
+        float half=upper.sy*zombie_size(z)*.5f;
+        for(int k=0;k<3;k++) {
+            transported[k]=-axes[1][k];
+            joint[k]=p->pos[k]-z->rag_points[thigh].pos[k]+half*thigh_axes[1][k];
+        }
+        unit3(joint);
+    } else if(index==7 || index==8) {
+        int parent=rag_parent[index];
+        ZombiePart upper={0};
+        float upper_axes[3][3];
+        zombie_rag_box(z,parent,&upper,upper_axes);
+        rag_carry(z,p->joint,transported);
+        float arm=upper.sy*zombie_size(z)*.46f;
+        for(int k=0;k<3;k++) joint[k]=p->pos[k]-z->rag_points[parent].pos[k]+arm*upper_axes[1][k];
+        unit3(joint);
+    } else {
+        rag_carry(z,p->joint,transported);
+        rag_joint_direction(z,index,joint);
+    }
+    if(length3(joint)>.5f && length3(transported)>.5f) transport_axes(transported,joint,axes);
+    if(z->ragdoll==2) {
+        Zombie standing=*z;
+        standing.state=z->crippled?Z_CRAWLING:Z_WALKING;
+        ZombiePart original[10];
+        zombie_parts(&standing,original);
+        float goal[3][3],discard[3],t=clampf(z->age/.42f,0,1);
+        zombie_part_frame(&standing,&original[zombie_rag_piece(index)],discard,goal);
+        for(int k=0;k<3;k++) axes[0][k]+=(goal[0][k]-axes[0][k])*t;
+        if(unit3(axes[0])<.001f) memcpy(axes[0],goal[0],sizeof axes[0]);
+        for(int k=0;k<3;k++) axes[1][k]+=(goal[1][k]-axes[1][k])*t;
+        cross3(axes[0],axes[1],axes[2]);
+        if(unit3(axes[2])<.001f) memcpy(axes,goal,sizeof goal);
+        else cross3(axes[2],axes[0],axes[1]);
+    }
+}
+
+static void rag_launch(Zombie *z,unsigned bits,float dx,float dz,float force) {
+    ZombiePart parts[10];
+    zombie_parts(z,parts);
+    ZombiePose pose=zombie_pose(z);
+    if(z->ragdoll==2) {
+        float bases[RAGDOLL_PARTS][3][3];
+        for(int i=0;i<RAGDOLL_PARTS;i++) if(bits&(1u<<i)) {
+            ZombiePart part=parts[zombie_rag_piece(i)];
+            zombie_rag_box(z,i,&part,bases[i]);
+        }
+        for(int i=0;i<RAGDOLL_PARTS;i++) if(bits&(1u<<i))
+            memcpy(z->rag_points[i].basis,bases[i],sizeof bases[i]);
+    }
+    for(int i=0;i<RAGDOLL_PARTS;i++) if(bits&(1u<<i)) {
+        RagdollPoint *point=&z->rag_points[i];
+        ZombiePart part=parts[zombie_rag_piece(i)];
+        if(!z->ragdoll) {
+            rag_half_leg(i,&part);
+            zombie_part_frame(z,&part,point->pos,point->basis);
+            point->sy=part.sy; point->spin=0;
+            if(i==0) { point->face_up=pose.lean>45; point->bite=z->bite_pose; }
+        }
+        float lift=force*(i<2?.30f:rag_leg(i)?.08f:.20f);
+        float speed=force*(i<2?1.16f:rag_leg(i)?.72f:1.f);
+        point->previous[0]=point->pos[0]-(dx*speed-dz*(i%2?.28f:-.28f))/120;
+        point->previous[1]=point->pos[1]-lift/120;
+        point->previous[2]=point->pos[2]-(dz*speed+dx*(i%2?.28f:-.28f))/120;
+    }
+}
+
+static void detach_parts(Zombie *z,const Zombie *pose,unsigned bits,float dx,float dz,float force) {
+    ZombiePart parts[10];
+    zombie_parts(pose,parts);
+    unsigned objects=rag_expand(bits);
+    for(int i=0;i<RAGDOLL_PARTS;i++) if(objects&(1u<<i)) {
+        ZombiePart p=parts[zombie_rag_piece(i)];
+        RagdollPoint *point=&z->rag_points[i];
+        if(pose->ragdoll) {
+            zombie_rag_box(pose,i,&p,point->basis);
+            point->pos[0]=p.x; point->pos[1]=p.y; point->pos[2]=p.z;
+        } else {
+            rag_half_leg(i,&p);
+            zombie_part_frame(pose,&p,point->pos,point->basis);
+            if(i==0) { point->face_up=zombie_pose(pose).lean>45; point->bite=pose->bite_pose; }
+        }
+        point->sy=p.sy; point->spin=0;
+        point->previous[0]=point->pos[0]-dx*force/120;
+        point->previous[1]=point->pos[1]-1.75f/120;
+        point->previous[2]=point->pos[2]-dz*force/120;
+    }
+    for(int i=ZOMBIE_PARTS;i<RAGDOLL_PARTS;i++) if(objects&(1u<<i)) {
+        RagdollPoint *lower=&z->rag_points[i];
+        const RagdollPoint *upper=&z->rag_points[i-6];
+        float span[]={lower->pos[0]-upper->pos[0],lower->pos[1]-upper->pos[1],lower->pos[2]-upper->pos[2]};
+        lower->joint_length=length3(span);
+    }
+    z->detached|=bits;
+}
+
+static int can_knock_down(const Zombie *z) {
+    return z->state!=Z_UNUSED && z->state!=Z_DEAD && z->state!=Z_RISING && !z->held && !z->tethered;
+}
+
+static void knock_down(Zombie *z,float dx,float dz,float force) {
+    z->balance=0;
+    int was_ragdoll=z->ragdoll;
+    unsigned attached=((1u<<RAGDOLL_PARTS)-1)&~rag_expand(z->detached);
+    rag_launch(z,attached,dx,dz,z->kind==MUSCLE?force*.67f:force);
+    if(was_ragdoll!=1) {
+        memcpy(z->rag_frame,z->rag_points[1].basis,sizeof z->rag_frame);
+        for(int i=0;i<RAGDOLL_PARTS;i++) if(attached&(1u<<i)) {
+            RagdollPoint *p=&z->rag_points[i];
+            int joint=i==2?1:rag_parent[i];
+            const RagdollPoint *parent=&z->rag_points[joint];
+            float elbow=(i==7 || i==8)?parent->sy*zombie_size(z)*.46f:0;
+            for(int k=0;k<3;k++) p->joint[k]=p->pos[k]-parent->pos[k]+elbow*parent->basis[1][k];
+            p->joint_length=unit3(p->joint);
+        }
+    }
+    z->ragdoll=1; z->state=Z_RAGDOLL; z->age=0;
+    z->climbing=0; z->leap=0; z->mounted=0;
+    z->grab_pose=0; z->bite_pose=0; z->knock_pose=0;
+}
+
+/* A geometria perto de cada corpo e reunida uma vez por passo. Cada
+   consulta que sai dessa area considera o mapa inteiro. */
+enum { RAG_NEAR_BOXES=160 };
+typedef struct {
+    const World *world;
+    float xlo,xhi,zlo,zhi;
+    int count;
+    unsigned short boxes[RAG_NEAR_BOXES];
+} RagWorld;
+
+static void rag_near(RagWorld *scene,const World *w,const Zombie *z) {
+    scene->world=w; scene->count=0;
+    float xlo=FLT_MAX,zlo=FLT_MAX,xhi=-FLT_MAX,zhi=-FLT_MAX;
+    unsigned mask=zombie_rag_mask(z);
+    for(int i=0;i<RAGDOLL_PARTS;i++) if(mask&(1u<<i)) {
+        const float *pos=z->rag_points[i].pos;
+        xlo=fminf(pos[0],xlo); xhi=fmaxf(pos[0],xhi);
+        zlo=fminf(pos[2],zlo); zhi=fmaxf(pos[2],zhi);
+    }
+    scene->xlo=xlo-.75f; scene->xhi=xhi+.75f;
+    scene->zlo=zlo-.75f; scene->zhi=zhi+.75f;
+    for(int i=0;i<w->box_count;i++) {
+        const Box *b=&w->boxes[i];
+        if(!b->solid || b->x+b->sx/2<scene->xlo || b->x-b->sx/2>scene->xhi ||
+           b->z+b->sz/2<scene->zlo || b->z-b->sz/2>scene->zhi) continue;
+        if(scene->count==RAG_NEAR_BOXES) { scene->count=-1; return; }
+        scene->boxes[scene->count++]=(unsigned short)i;
+    }
+}
+
+static int rag_near_contains(const RagWorld *scene,float x,float z,float radius) {
+    return scene->count>=0 && x-radius>=scene->xlo && x+radius<=scene->xhi &&
+           z-radius>=scene->zlo && z+radius<=scene->zhi;
+}
+
+static float rag_floor(const RagWorld *scene,float x,float z,float y) {
+    if(!rag_near_contains(scene,x,z,.001f)) return world_surface(scene->world,x,z,y);
+    return world_surface_boxes(scene->world,x,z,y,scene->boxes,scene->count);
+}
+
+static int rag_blocked(const RagWorld *scene,const float pos[3],float radius) {
+    if(pos[1]<radius || fabsf(pos[0])+radius>MAP_EDGE || fabsf(pos[2])+radius>MAP_EDGE) return 1;
+    const World *w=scene->world;
+    int local=rag_near_contains(scene,pos[0],pos[2],radius);
+    int count=local?scene->count:w->box_count;
+    for(int i=0;i<count;i++) {
+        const Box *b=&w->boxes[local?scene->boxes[i]:i];
+        if(!b->solid || fabsf(pos[1]-b->y)>=b->sy/2+radius ||
+           fabsf(pos[0]-b->x)>=b->sx/2+radius || fabsf(pos[2]-b->z)>=b->sz/2+radius) continue;
+        float x=fmaxf(0,fabsf(pos[0]-b->x)-b->sx/2);
+        float y=fmaxf(0,fabsf(pos[1]-b->y)-b->sy/2);
+        float z=fmaxf(0,fabsf(pos[2]-b->z)-b->sz/2);
+        if(x*x+y*y+z*z<radius*radius) return 1;
+    }
+    if(pos[1]-radius<2.4f)
+        for(int i=0;i<w->house_count;i++)
+            if(door_blocked(&w->houses[i],w->houses[i].door,pos[0],pos[2],radius)) return 1;
+    return 0;
+}
+
+static void rag_move_point(const RagWorld *scene,float pos[3],const float move[3],float radius) {
+    for(int k=0;k<3;k++) {
+        if(fabsf(move[k])<.00001f) continue;
+        float before=pos[k];
+        pos[k]+=move[k];
+        if(rag_blocked(scene,pos,radius)) pos[k]=before;
+    }
+}
+
+static float rag_inverse_mass(const Zombie *z,int part) {
+    float weight=z->ragdoll==2 && !rag_detached(z,part)?.25f:1.f;
+    return weight/(rag_mass[part]*zombie_size(z));
+}
+
+static void rag_correct(Zombie *z,int part,const RagWorld *scene,const float correction[3],float preserve) {
+    RagdollPoint *p=&z->rag_points[part];
+    float before[]={p->pos[0],p->pos[1],p->pos[2]};
+    rag_move_point(scene,p->pos,correction,rag_radius[part]*zombie_size(z));
+    for(int k=0;k<3;k++) p->previous[k]+=(p->pos[k]-before[k])*preserve;
+}
+
+static void rag_pair(Zombie *z,const RagWorld *scene,int part,int parent,const float offset[3],float stiffness) {
+    RagdollPoint *child=&z->rag_points[part],*root=&z->rag_points[parent];
+    float a=rag_inverse_mass(z,part),b=rag_inverse_mass(z,parent),pull=a/(a+b);
+    float correction[3],reaction[3];
+    for(int k=0;k<3;k++) {
+        float error=offset[k]-(child->pos[k]-root->pos[k]);
+        correction[k]=error*pull*stiffness;
+        reaction[k]=-error*(1-pull)*stiffness;
+    }
+    rag_correct(z,part,scene,correction,.76f);
+    rag_correct(z,parent,scene,reaction,.76f);
+}
+
+static void rag_update_frame(Zombie *z) {
+    float expected[3],current[3];
+    rag_carry(z,z->rag_points[1].joint,expected);
+    rag_joint_direction(z,1,current);
+    if(length3(current)>.5f && length3(expected)>.5f) transport_axes(expected,current,z->rag_frame);
+
+    /* Ombros e quadris transmitem torcao ao tronco sem permitir que a
+       referencia do esqueleto vire de lado instantaneamente em uma pilha. */
+    int left=!rag_detached(z,5) && !rag_detached(z,6)?5:3;
+    if(rag_detached(z,left) || rag_detached(z,left+1)) return;
+    float right[3];
+    for(int k=0;k<3;k++) right[k]=z->rag_points[left+1].pos[k]-z->rag_points[left].pos[k];
+    float y=dot3(right,z->rag_frame[1]);
+    for(int k=0;k<3;k++) right[k]-=y*z->rag_frame[1][k];
+    if(unit3(right)<.15f || dot3(right,z->rag_frame[0])<.25f) return;
+    for(int k=0;k<3;k++) z->rag_frame[0][k]+=(right[k]-z->rag_frame[0][k])*.075f;
+    unit3(z->rag_frame[0]);
+    cross3(z->rag_frame[0],z->rag_frame[1],z->rag_frame[2]);
+}
+
+static void rag_limit_cone(float direction[3],const float center[3],float cosine) {
+    float alignment=dot3(direction,center);
+    if(alignment>=cosine) return;
+    float tangent[3];
+    for(int k=0;k<3;k++) tangent[k]=direction[k]-alignment*center[k];
+    if(unit3(tangent)<.0001f) {
+        const float perpendicular[]={fabsf(center[0])<.8f?1.f:0.f,fabsf(center[0])<.8f?0.f:1.f,0};
+        cross3(center,perpendicular,tangent);
+        unit3(tangent);
+    }
+    float side=sqrtf(1-cosine*cosine);
+    for(int k=0;k<3;k++) direction[k]=center[k]*cosine+tangent[k]*side;
+}
+
+static void rag_limit_hinge(const Zombie *z,int knee,float direction[3],const float proximal[3]) {
+    float bend[3];
+    for(int k=0;k<3;k++) bend[k]=z->rag_frame[2][k]*(knee?-1.f:1.f);
+    float along=dot3(bend,proximal);
+    for(int k=0;k<3;k++) bend[k]-=along*proximal[k];
+    if(unit3(bend)<.12f) {
+        cross3(z->rag_frame[0],proximal,bend);
+        if(unit3(bend)<.001f) return;
+        if(!knee) for(int k=0;k<3;k++) bend[k]=-bend[k];
+    }
+    float x=dot3(direction,proximal),y=dot3(direction,bend);
+    float angle=clampf(atan2f(y,x),-4*PI/180,(knee?138.f:145.f)*PI/180);
+    /* Poucos graus de jogo lateral reproduzem a folga da articulacao. */
+    float lateral[3];
+    cross3(proximal,bend,lateral);
+    float slack=clampf(dot3(direction,lateral),-.10f,.10f),plane=sqrtf(1-slack*slack);
+    for(int k=0;k<3;k++)
+        direction[k]=(proximal[k]*cosf(angle)+bend[k]*sinf(angle))*plane+lateral[k]*slack;
+}
+
+static void rag_skeleton(Zombie *z,const RagWorld *scene) {
+    unsigned pieces=zombie_rag_mask(z);
+    if(z->ragdoll==1) rag_update_frame(z);
+    for(int i=0;i<RAGDOLL_PARTS;i++) if(pieces&(1u<<i)) {
+        int parent=rag_parent[i];
+        if(parent<0 || !(pieces&(1u<<parent)) || rag_detached(z,i)!=rag_detached(z,parent)) continue;
+        int loose=rag_detached(z,i);
+        /* Uma perna solta continua com coxa e canela ligadas pelo joelho. */
+        if(loose && i<ZOMBIE_PARTS) continue;
+        if(!loose && z->ragdoll!=1) continue;
+        RagdollPoint *p=&z->rag_points[i],*q=&z->rag_points[parent];
+        if(p->joint_length<.001f) continue;
+        float direction[]={p->pos[0]-q->pos[0],p->pos[1]-q->pos[1],p->pos[2]-q->pos[2]};
+        if(unit3(direction)<.001f) memcpy(direction,loose?p->basis[1]:p->joint,sizeof direction);
+        if(!loose && i>=7) {
+            int knee=i>=ZOMBIE_PARTS;
+            ZombiePart upper={0};
+            float axes[3][3],down[3],offset[3];
+            zombie_rag_box(z,parent,&upper,axes);
+            float size=zombie_size(z);
+            float upper_length=upper.sy*size*(knee?.5f:.46f);
+            float lower_length=knee?p->sy*size*.5f:p->joint_length;
+            for(int k=0;k<3;k++) {
+                down[k]=-axes[1][k];
+                direction[k]=p->pos[k]-q->pos[k]-down[k]*upper_length;
+            }
+            if(unit3(direction)<.001f) memcpy(direction,down,sizeof down);
+            rag_limit_hinge(z,knee,direction,down);
+            for(int k=0;k<3;k++) offset[k]=down[k]*upper_length+direction[k]*lower_length;
+            rag_pair(z,scene,i,parent,offset,.88f);
+            continue;
+        }
+        if(!loose) {
+            if(i==0) rag_limit_cone(direction,z->rag_frame[1],.68f);
+            else if(i==3 || i==4 || i==5 || i==6) {
+                float rest[3];
+                rag_carry(z,p->joint,rest);
+                rag_limit_cone(direction,rest,i<=4?.38f:-.22f);
+            }
+        }
+        for(int k=0;k<3;k++) direction[k]*=p->joint_length;
+        rag_pair(z,scene,i,parent,direction,.78f);
+    }
+}
+
+static void rag_tick(Zombie *z,const RagWorld *scene,World *w,float dt) {
+    z->slam=0;
+    z->stun_hit=fmaxf(0,z->stun_hit-dt);
+    unsigned bits=z->ragdoll==1?zombie_rag_mask(z):rag_expand(z->detached);
+    float size=zombie_size(z);
+    for(int i=0;i<RAGDOLL_PARTS;i++) if(bits&(1u<<i)) {
+        RagdollPoint *p=&z->rag_points[i];
+        float before[]={p->pos[0],p->pos[1],p->pos[2]};
+        float radius=rag_radius[i]*size;
+        float friction=rag_blocked(scene,(float[]){before[0],before[1]-.025f,before[2]},radius)?.82f:.99f;
+        float move[]={(before[0]-p->previous[0])*friction,
+                      (before[1]-p->previous[1])*.99f-14*dt*dt,
+                      (before[2]-p->previous[2])*friction};
+        if(i==1 || i==2 || i==0) {
+            float next[]={before[0]+move[0],before[1]+move[1],before[2]+move[2]};
+            float speed=length3(move)/dt;
+            int ground_slam=z->tethered && move[1]<-.025f &&
+                next[1]<rag_floor(scene,next[0],next[2],before[1])+.34f;
+            if(speed>4 && (rag_blocked(scene,next,radius) || ground_slam)) {
+                z->slam=fmaxf(speed,z->slam);
+                if(speed>5.5f || (i==1 && speed>4.3f))
+                    world_hit(w,next[0],next[1],next[2],move[0]/dt,move[1]/dt,move[2]/dt,radius+.01f,speed*1.45f);
+            }
+        }
+        rag_move_point(scene,p->pos,move,radius);
+        if(rag_detached(z,i) && !rag_leg(i))
+            p->spin=remainderf(p->spin+430*hypotf(p->pos[0]-before[0],p->pos[2]-before[2]),360);
+        memcpy(p->previous,before,sizeof before);
+    }
+    if(z->ragdoll==2) {
+        Zombie standing=*z;
+        standing.state=z->crippled?Z_CRAWLING:Z_WALKING;
+        ZombiePart parts[10];
+        zombie_parts(&standing,parts);
+        float fraction=fminf(1,dt/fmaxf(dt,.42f-z->age+dt));
+        for(int i=0;i<RAGDOLL_PARTS;i++) if(!rag_detached(z,i)) {
+            ZombiePart part=parts[zombie_rag_piece(i)];
+            rag_half_leg(i,&part);
+            float goal[3],axes[3][3];
+            zombie_part_frame(&standing,&part,goal,axes);
+            RagdollPoint *p=&z->rag_points[i];
+            for(int k=0;k<3;k++) {
+                p->previous[k]=p->pos[k];
+                p->pos[k]+=(goal[k]-p->pos[k])*fraction;
+            }
+        }
+        if(z->age>=.42f) { z->ragdoll=0; z->age=0; z->state=standing.state; }
+        return;
+    }
+    /* Ragdoll ativo. Os pes buscam apoio, o tronco tenta recuperar altura. */
+    if(z->balance>0 && z->state==Z_RAGDOLL && !z->tethered) {
+        z->balance=fmaxf(0,z->balance-dt);
+        const float *base=z->rag_points[2].pos;
+        float floor=rag_floor(scene,base[0],base[2],base[1]);
+        float strength=z->balance/.68f;
+        for(int k=0;k<RAGDOLL_PARTS;k++) if(!rag_detached(z,k)) {
+            RagdollPoint *p=&z->rag_points[k];
+            float y=(float[]){1.72f,1.27f,.89f,.61f,.61f,1.3f,1.3f,1.15f,1.15f,.24f,.24f}[k];
+            float lift=clampf((floor+y*size-p->pos[1])*95,0,24)*strength;
+            p->previous[1]-=(lift+10*strength)*dt*dt;
+            if(k>=9) {
+                float stride=sinf(z->age*16+(k==9?PI:0));
+                float angle=z->yaw*PI/180;
+                p->previous[0]-=sinf(angle)*stride*dt*dt*11;
+                p->previous[2]-=cosf(angle)*stride*dt*dt*11;
+            }
+        }
+    }
+    rag_skeleton(z,scene);
+    if(!z->ragdoll) return;
+    const float *hip=z->rag_points[2].pos;
+    float floor=rag_floor(scene,hip[0],hip[2],hip[1]+.01f);
+    z->x=hip[0]; z->z=hip[2];
+    z->elevation=fmaxf(0,hip[1]-.30f*size);
+    if(z->tethered || z->state!=Z_RAGDOLL || z->age<1.30f || hip[1]>floor+.58f*size) return;
+    static const float offsets[][2]={{0,0},{.36f,0},{0,.36f},{-.36f,0},{0,-.36f},
+                                    {.32f,.32f},{-.32f,.32f},{-.32f,-.32f},{.32f,-.32f}};
+    int choices=z->age>2.f?(int)(sizeof offsets/sizeof offsets[0]):1;
+    for(int i=0;i<choices;i++) {
+        float x=hip[0]+offsets[i][0],zz=hip[2]+offsets[i][1];
+        if(fabsf(rag_floor(scene,x,zz,hip[1]+.01f)-floor)>.27f ||
+           world_player_blocked(scene->world,x,floor+EYE_HEIGHT,zz,.36f)) continue;
+        z->x=x; z->z=zz; z->elevation=floor;
+        z->ragdoll=2; z->age=0; z->attack_left=fmaxf(z->attack_left,1.f);
+        break;
+    }
+}
+
+static float rag_contact(const Zombie *target,const RagdollPoint *point,float radius,const float velocity[3]) {
+    ZombiePart parts[10];
+    zombie_parts(target,parts);
+    float scale=zombie_size(target),best=FLT_MAX;
+    for(int part=0;part<ZOMBIE_PARTS;part++) {
+        if(target->detached&(1u<<part)) continue;
+        float center[3],axes[3][3],delta[3];
+        zombie_part_frame(target,&parts[part],center,axes);
+        for(int k=0;k<3;k++) delta[k]=point->previous[k]-center[k];
+        if(dot3(delta,velocity)>=0) continue;
+        float extent[]={parts[part].sx*.5f,parts[part].sy*.5f,parts[part].sz*.5f};
+        float origin[3],direction[3];
+        for(int k=0;k<3;k++) {
+            extent[k]=extent[k]*scale+radius;
+            origin[k]=dot3(delta,axes[k]); direction[k]=dot3(velocity,axes[k]);
+        }
+        float low[]={-extent[0],-extent[1],-extent[2]};
+        float hit=ray_box(origin,direction,low,extent);
+        if(hit<=1 && hit<best) best=hit;
     }
     return best;
 }
+
+static void rag_collisions(Enemies *e,const World *w,float dt) {
+    unsigned long long moving=0;
+    for(int i=0;i<BODY_COUNT;i++)
+        if((e->zombies[i].ragdoll==1 || e->zombies[i].detached) && e->zombies[i].state!=Z_UNUSED) moving|=1ULL<<i;
+    for(int i=0;i<BODY_COUNT;i++) if(moving&(1ULL<<i)) {
+        Zombie *source=&e->zombies[i];
+        float speed=0,dx=0,dz=0;
+        Zombie *hit_zombie=NULL;
+        unsigned pieces=source->ragdoll==1?zombie_rag_mask(source):rag_expand(source->detached);
+        for(int part=0;part<RAGDOLL_PARTS;part++) {
+            if(!(pieces&(1u<<part))) continue;
+            RagdollPoint *point=&source->rag_points[part];
+            float motion[3];
+            for(int k=0;k<3;k++) motion[k]=point->pos[k]-point->previous[k];
+            float magnitude=length3(motion)/dt;
+            if(magnitude<=fmaxf(speed,1.75f)) continue;
+            float radius=rag_radius[part]*zombie_size(source);
+            for(int j=0;j<MAX_ZOMBIES;j++) {
+                Zombie *target=&e->zombies[j];
+                if(target==source || target->ragdoll || !can_knock_down(target)) continue;
+                if(hypotf(target->x-point->pos[0],target->z-point->pos[2])>1.35f ||
+                   fabsf(zombie_height(target)+1.f-point->pos[1])>2.f) continue;
+                if(rag_contact(target,point,radius,motion)>1) continue;
+                float to_target[]={target->x-point->pos[0],0,target->z-point->pos[2]};
+                if(world_ray(w,point->pos,to_target,1)<.97f) continue;
+                if(magnitude<=speed) continue;
+                float horizontal=hypotf(motion[0],motion[2]);
+                if(horizontal>.002f) { dx=motion[0]/horizontal; dz=motion[2]/horizontal; }
+                else if(unit3(to_target)>.001f) { dx=to_target[0]; dz=to_target[2]; }
+                else { dx=0; dz=0; }
+                speed=magnitude; hit_zombie=target;
+            }
+        }
+        if(!hit_zombie) continue;
+        knock_down(hit_zombie,dx,dz,clampf(speed*.76f,2.4f,6.2f));
+        for(int part=0;part<RAGDOLL_PARTS;part++) if(pieces&(1u<<part)) {
+            RagdollPoint *p=&source->rag_points[part];
+            for(int k=0;k<3;k++) p->previous[k]+=(p->pos[k]-p->previous[k])*.26f;
+        }
+    }
+}
+
+typedef struct {
+    Zombie *zombie;
+    const RagWorld *scene;
+    int part,order;
+    float axes[3][3],half[3],span[3],left;
+} RagVolume;
+
+static float rag_extent(const RagVolume *volume,const float axis[3]) {
+    return volume->half[0]*fabsf(dot3(volume->axes[0],axis))+
+           volume->half[1]*fabsf(dot3(volume->axes[1],axis))+
+           volume->half[2]*fabsf(dot3(volume->axes[2],axis));
+}
+
+static const float *rag_center(const RagVolume *v) {
+    return v->zombie->rag_points[v->part].pos;
+}
+
+static int rag_sort(const void *one,const void *two) {
+    const RagVolume *a=one,*b=two;
+    if(a->left!=b->left) return a->left<b->left?-1:1;
+    return a->order-b->order;
+}
+
+/* Teste de eixos separadores para caixas orientadas. O eixo de menor
+   penetracao fornece a normal usada pela separacao e pela transferencia de impulso. */
+static int rag_overlap(const RagVolume *a,const RagVolume *b,const float delta[3],float normal[3],float *depth) {
+    *depth=FLT_MAX;
+    for(int i=0;i<15;i++) {
+        float axis[3];
+        if(i<3) memcpy(axis,a->axes[i],sizeof axis);
+        else if(i<6) memcpy(axis,b->axes[i-3],sizeof axis);
+        else {
+            cross3(a->axes[(i-6)/3],b->axes[(i-6)%3],axis);
+            if(unit3(axis)<.001f) continue;
+        }
+        float projected=dot3(delta,axis);
+        float penetration=rag_extent(a,axis)+rag_extent(b,axis)-fabsf(projected);
+        if(penetration<=0) return 0;
+        if(penetration<*depth) {
+            *depth=penetration;
+            for(int k=0;k<3;k++) normal[k]=axis[k]*(projected<0?-1.f:1.f);
+        }
+    }
+    return *depth<FLT_MAX;
+}
+
+static float rag_joint_slop(const RagVolume *a,const RagVolume *b) {
+    if(a->zombie!=b->zombie || rag_detached(a->zombie,a->part)!=rag_detached(b->zombie,b->part)) return .003f;
+    int child=rag_parent[a->part]==b->part?a->part:rag_parent[b->part]==a->part?b->part:-1;
+    if(child<0) return .003f;
+    static const float allowance[RAGDOLL_PARTS]={.065f,.065f,0,.055f,.055f,.065f,.065f,.105f,.105f,.052f,.052f};
+    return allowance[child]*zombie_size(a->zombie);
+}
+
+static void rag_resolve_pair(const RagVolume *a,const RagVolume *b) {
+    const float *ca=rag_center(a),*cb=rag_center(b);
+    float delta[]={cb[0]-ca[0],cb[1]-ca[1],cb[2]-ca[2]};
+    for(int k=0;k<3;k++) if(fabsf(delta[k])>=a->span[k]+b->span[k]) return;
+    float normal[3],depth;
+    if(!rag_overlap(a,b,delta,normal,&depth)) return;
+    depth-=rag_joint_slop(a,b);
+    if(depth<=0) return;
+    float middle[]={(ca[0]+cb[0])*.5f,(ca[1]+cb[1])*.5f,(ca[2]+cb[2])*.5f};
+    if(a->zombie!=b->zombie && rag_blocked(a->scene,middle,.025f)) return;
+    float wa=rag_inverse_mass(a->zombie,a->part),wb=rag_inverse_mass(b->zombie,b->part);
+    float ratio=wa/(wa+wb),correction[3],reaction[3],relative[3];
+    RagdollPoint *pa=&a->zombie->rag_points[a->part],*pb=&b->zombie->rag_points[b->part];
+    for(int k=0;k<3;k++) {
+        correction[k]=-normal[k]*depth*ratio*.90f;
+        reaction[k]=normal[k]*depth*(1-ratio)*.90f;
+        relative[k]=(pb->pos[k]-pb->previous[k])-(pa->pos[k]-pa->previous[k]);
+    }
+    rag_correct(a->zombie,a->part,a->scene,correction,1);
+    rag_correct(b->zombie,b->part,b->scene,reaction,1);
+    float approach=dot3(relative,normal);
+    if(approach>=0) return;
+    for(int k=0;k<3;k++) {
+        float change=normal[k]*approach*1.09f+(relative[k]-normal[k]*approach)*.13f;
+        pa->previous[k]-=change*ratio;
+        pb->previous[k]+=change*(1-ratio);
+    }
+}
+
+static int rag_volumes(Enemies *e,const World *w,RagWorld scenes[],RagVolume volumes[]) {
+    int count=0;
+    for(int i=0;i<BODY_COUNT;i++) {
+        Zombie *z=&e->zombies[i];
+        if(z->state==Z_UNUSED || !(z->detached || z->ragdoll)) continue;
+        unsigned mask=zombie_rag_mask(z);
+        RagWorld *scene=&scenes[i];
+        if(!scene->world) rag_near(scene,w,z);
+        ZombiePart parts[10];
+        zombie_parts(z,parts);
+        float scale=zombie_size(z);
+        for(int j=0;j<RAGDOLL_PARTS;j++) if(mask&(1u<<j)) {
+            ZombiePart part=parts[zombie_rag_piece(j)];
+            RagVolume *v=&volumes[count++];
+            v->zombie=z; v->scene=scene; v->part=j; v->order=i*RAGDOLL_PARTS+j;
+            zombie_rag_box(z,j,&part,v->axes);
+            v->half[0]=part.sx*scale*.5f; v->half[1]=part.sy*scale*.5f; v->half[2]=part.sz*scale*.5f;
+            for(int k=0;k<3;k++) {
+                v->span[k]=0;
+                for(int axis=0;axis<3;axis++) v->span[k]+=fabsf(v->axes[axis][k])*v->half[axis];
+            }
+            float floor=rag_floor(scene,part.x,part.z,part.y);
+            float depth=floor+v->span[1]-part.y;
+            if(depth>.004f) {
+                RagdollPoint *p=&z->rag_points[j];
+                float velocity=p->pos[1]-p->previous[1];
+                rag_correct(z,j,scene,(float[]){0,fminf(.18f,depth),0},1);
+                if(velocity<0) p->previous[1]=p->pos[1]+velocity*.09f;
+            }
+            v->left=part.x-v->span[0];
+        }
+    }
+    return count;
+}
+
+static void rag_body_contacts(Enemies *e,const World *w,RagWorld scenes[]) {
+    RagVolume volumes[BODY_COUNT*RAGDOLL_PARTS];
+    for(int pass=0;pass<3;pass++) {
+        int count=rag_volumes(e,w,scenes,volumes);
+        if(!count) return;
+        qsort(volumes,(size_t)count,sizeof volumes[0],rag_sort);
+        for(int i=0;i<count;i++) for(int j=i+1;j<count;j++) {
+            if(volumes[j].left>rag_center(&volumes[i])[0]+volumes[i].span[0]+.15f) break;
+            rag_resolve_pair(&volumes[i],&volumes[j]);
+        }
+        if(pass<2) for(int i=0;i<BODY_COUNT;i++) {
+            Zombie *z=&e->zombies[i];
+            if(z->state!=Z_UNUSED && (z->ragdoll || z->detached)) rag_skeleton(z,&scenes[i]);
+        }
+    }
+    for(int i=0;i<BODY_COUNT;i++) {
+        Zombie *z=&e->zombies[i];
+        if(z->state!=Z_UNUSED && z->ragdoll==1) {
+            z->x=z->rag_points[2].pos[0]; z->z=z->rag_points[2].pos[2];
+            z->elevation=fmaxf(0,z->rag_points[2].pos[1]-.30f*zombie_size(z));
+        }
+    }
+}
+
+static float part_ray(const ZombiePart *part,const float o[3],const float d[3],int half_leg,unsigned *mark) {
+    float lo[]={-part->sx/2,-part->sy/2,-part->sz/2};
+    float hi[]={part->sx/2,part->sy/2,part->sz/2};
+    float t=ray_box(o,d,lo,hi);
+    if(t==FLT_MAX || !mark) return t;
+    float hit[3], nearest=FLT_MAX;
+    int axis=0, sign=0;
+    for(int k=0;k<3;k++) {
+        hit[k]=o[k]+d[k]*t;
+        float edge=fabsf(fabsf(hit[k])-hi[k]);
+        if(edge<nearest) { axis=k; sign=hit[k]>=0; nearest=edge; }
+    }
+    if(half_leg) {
+        /* Reprojeta os tiros da coxa e da canela no mesmo mapa de feridas. */
+        int inner=axis==1 && (sign!=(half_leg>0));
+        hit[1]+=half_leg*hi[1];
+        hi[1]*=2;
+        if(inner) { axis=fabsf(d[0])>fabsf(d[2])?0:2; sign=d[axis]<0; }
+    }
+    int u=(axis+1)%3,v=(axis+2)%3;
+    unsigned row=(unsigned)clampf((hit[u]/hi[u]+1)*4,0,7);
+    unsigned column=(unsigned)clampf((hit[v]/hi[v]+1)*4,0,7);
+    *mark=(unsigned)(axis*2+sign)*4+row*32+column*256;
+    return t;
+}
+
+static float zombie_ray_part(const Zombie *z,const float origin[3],const float direction[3],
+                             HitRegion *region,int *part_index,unsigned *mark) {
+    *region=HIT_NONE;
+    if(z->state==Z_UNUSED) return FLT_MAX;
+    float scale=zombie_size(z);
+    ZombiePart parts[10]; int n=zombie_parts(z,parts); float best=FLT_MAX;
+    if(z->ragdoll) n=RAGDOLL_PARTS;
+    for(int i=0;i<n;i++) {
+        if(rag_detached(z,i)) continue;
+        ZombiePart shape=parts[zombie_rag_piece(i)],*b=&shape;
+        float axes[3][3],center[3];
+        if(z->ragdoll) {
+            zombie_rag_box(z,i,b,axes);
+            center[0]=b->x; center[1]=b->y; center[2]=b->z;
+        } else zombie_part_frame(z,b,center,axes);
+        float relative[]={origin[0]-center[0],origin[1]-center[1],origin[2]-center[2]};
+        float local_o[3],local_d[3];
+        for(int k=0;k<3;k++) {
+            local_o[k]=dot3(axes[k],relative)/scale;
+            local_d[k]=dot3(axes[k],direction)/scale;
+        }
+        unsigned hit_mark=0;
+        int half_leg=z->ragdoll && rag_leg(i)?(i>=ZOMBIE_PARTS?-1:1):0;
+        float t=part_ray(b,local_o,local_d,half_leg,&hit_mark);
+        if(t<best) { best=t; *region=b->region; *part_index=zombie_rag_piece(i); *mark=hit_mark; }
+    }
+    return best;
+}
+float zombie_ray(const Zombie *z,const float origin[3],const float direction[3],HitRegion *region) {
+    *region=HIT_NONE;
+    if(z->state==Z_DEAD) return FLT_MAX;
+    int index; unsigned mark;
+    return zombie_ray_part(z,origin,direction,region,&index,&mark);
+}
+
 static float ray_triangle(const float o[3],const float d[3],const float a[3],const float b[3],const float c[3]) {
     float u[3],v[3],p[3],s[3],q[3];
     for(int i=0;i<3;i++) { u[i]=b[i]-a[i]; v[i]=c[i]-a[i]; s[i]=o[i]-a[i]; }
@@ -446,6 +1292,7 @@ float world_ray(const World *w,const float origin[3],const float direction[3],fl
     if(direction[1]<-1e-7f) best=fminf(best,-origin[1]/direction[1]);
     for(int i=0;i<w->box_count;i++) {
         const Box *b=&w->boxes[i];
+        if(w->broken[i/32]&(1u<<(i%32))) continue;
         float lo[]={b->x-b->sx/2,b->y-b->sy/2,b->z-b->sz/2};
         float hi[]={b->x+b->sx/2,b->y+b->sy/2,b->z+b->sz/2};
         best=fminf(best,ray_box(origin,direction,lo,hi));
@@ -456,7 +1303,8 @@ float world_ray(const World *w,const float origin[3],const float direction[3],fl
         float d[]={direction[0],direction[1],direction[2]};
         inverse_yaw(o,h->door*90); inverse_yaw(d,h->door*90);
         const float lo[]={0,0,-.06f},hi[]={1.4f,2.4f,.06f};
-        best=fminf(best,ray_box(o,d,lo,hi));
+        if(h->open!=2) best=fminf(best,ray_box(o,d,lo,hi));
+        if(w->map==MAP_MANSION || (w->roofs&(1u<<i))) continue;
         float x=h->w/2+.3f,z=h->d/2+.3f;
         float v[6][3]={{h->x-x,h->h,h->z-z},{h->x+x,h->h,h->z-z},{h->x,h->h+1.4f,h->z-z},
                        {h->x-x,h->h,h->z+z},{h->x+x,h->h,h->z+z},{h->x,h->h+1.4f,h->z+z}};
@@ -478,7 +1326,7 @@ static void drop_loot(Enemies *e,const Zombie *z) {
     unsigned slot=(unsigned)e->kills%MAX_LOOT;
     e->loot[slot].cash+=cash; e->loot[slot].vaccine|=vaccine; e->loot[slot].ammo+=ammo;
 }
-static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon) {
+static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon,const float direction[3]) {
     if(index<0||index>=MAX_ZOMBIES||region==HIT_NONE) return 0;
     Zombie *z=&e->zombies[index];
     if(z->state==Z_DEAD||z->state==Z_UNUSED) return 0;
@@ -500,7 +1348,13 @@ static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon) {
     } else dead=head || (z->body_hits+=power)>=3;
     if(dead) {
         ZombiePose pose=zombie_pose(z); z->death_lean=pose.lean; z->death_y=pose.y;
-        z->elevation=zombie_height(z);
+        float elevation=zombie_height(z);
+        if(z->state!=Z_RISING && z->ragdoll!=1) {
+            float yaw=z->yaw*PI/180;
+            float dx=direction?direction[0]:-sinf(yaw),dz=direction?direction[2]:-cosf(yaw);
+            knock_down(z,dx,dz,weapon==SNIPER?2.f:1.35f);
+        }
+        z->elevation=elevation;
         z->leap=0; z->climbing=0;
         z->state=Z_DEAD; z->age=0; e->kills++;
         drop_loot(e,z);
@@ -511,13 +1365,13 @@ static int weapon_damage(Enemies *e,int index,HitRegion region,int weapon) {
         if(!z->crippled && (z->kind!=VIRAL || z->legs==3)) {
             z->crippled=1;
             z->leap=0; z->climbing=0;
-            if(z->state!=Z_RISING) { z->state=Z_FALLING; z->age=0; }
+            if(z->state!=Z_RISING && !z->ragdoll) { z->state=Z_FALLING; z->age=0; }
         }
     }
     return 0;
 }
 int zombie_damage(Enemies *e,int index,HitRegion region) {
-    return weapon_damage(e,index,region,PISTOL);
+    return weapon_damage(e,index,region,PISTOL,NULL);
 }
 static float tether_ray(const Zombie *z,const float o[3],const float d[3],float limit) {
     if(z->kind!=SLIME || z->held!=2 || z->severed || z->state==Z_DEAD) return limit;
@@ -532,10 +1386,10 @@ static float tether_ray(const Zombie *z,const float o[3],const float d[3],float 
     }
     return limit;
 }
-static void blood_hit(Enemies *e,const float origin[3],const float direction[3],float hit) {
+static void blood_hit(Enemies *e,const float origin[3],const float direction[3],float hit,unsigned strength) {
     BloodImpact *p=&e->impacts[e->impact_cursor++%MAX_BLOOD];
     *p=(BloodImpact){origin[0]+direction[0]*hit,origin[1]+direction[1]*hit,
-                     origin[2]+direction[2]*hit,0};
+                     origin[2]+direction[2]*hit,0,strength,e->impact_cursor};
 }
 
 void blood_tick(Enemies *e,float dt) {
@@ -543,25 +1397,57 @@ void blood_tick(Enemies *e,float dt) {
     for(unsigned i=0;i<count;i++) e->impacts[i].age+=dt;
 }
 
-HitRegion enemies_fire(Enemies *e,Game *g,const World *w) {
+static unsigned wound_level(Zombie *z,int piece,unsigned mark,unsigned power) {
+    unsigned location=((unsigned)piece<<11)|mark;
+    for(unsigned i=0;i<z->wound_count;i++) if((z->wounds[i]&~3u)==location) {
+        unsigned level=(z->wounds[i]&3u)+power;
+        if(level>3) level=3;
+        z->wounds[i]=location|level;
+        return level;
+    }
+    if(z->wound_count<MAX_WOUNDS) z->wounds[z->wound_count++]=location|power;
+    return power;
+}
+
+static void hit_corpse(Enemies *e,const float origin[3],const float direction[3],
+                       float limit,unsigned power) {
+    Zombie *target=NULL;
+    unsigned mark=0; int piece=0;
+    for(int i=0;i<MAX_ZOMBIES;i++) {
+        Zombie *z=&e->zombies[i];
+        if(z->state!=Z_DEAD || z->age>=4.5f) continue;
+        HitRegion region; unsigned location; int part;
+        float t=zombie_ray_part(z,origin,direction,&region,&part,&location);
+        if(t>=limit) continue;
+        limit=t; target=z; mark=location; piece=part;
+    }
+    if(!target) return;
+    unsigned level=wound_level(target,piece,mark,power);
+    blood_hit(e,origin,direction,limit,level);
+}
+
+HitRegion enemies_fire(Enemies *e,Game *g,World *w) {
     return enemies_fire_team(e,g,w,NULL,0);
 }
 
-HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[],int count_players) {
+HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int count_players) {
     if(e->health<=0||g->frenzy||infection_warning(g)||grapple_busy(e)||
        !world_weapon_allowed(w,g->weapon)||!game_shoot(g)) return HIT_NONE;
     static const float spread[4][2]={{-.015f,-.013f},{.019f,-.010f},{-.023f,.019f},{.014f,.021f}};
     HitRegion result=HIT_NONE;
     int count=g->weapon==SHOTGUN?4:1;
+    unsigned power=g->weapon==SNIPER?3:g->weapon==RIFLE?2:1;
     for(int pellet=0;pellet<count;pellet++) {
         float a=g->yaw*PI/180,pitch=g->pitch*PI/180;
         if(count>1) { a+=spread[pellet][0]; pitch+=spread[pellet][1]; }
-        float o[]={g->x,g->y,g->z},d[]={cosf(a)*cosf(pitch),sinf(pitch),sinf(a)*cosf(pitch)};
+        float o[]={g->x,game_eye(g),g->z},d[]={cosf(a)*cosf(pitch),sinf(pitch),sinf(a)*cosf(pitch)};
         float best=world_ray(w,o,d,100);
-        int index=-1; HitRegion region=HIT_NONE;
+        int index=-1, part_index=-1; unsigned mark=0; HitRegion region=HIT_NONE;
         for(int i=0;i<MAX_ZOMBIES;i++) {
-            HitRegion part; float t=zombie_ray(&e->zombies[i],o,d,&part);
-            if(t<best) { best=t; index=i; region=part; }
+            if(e->zombies[i].state==Z_DEAD) continue;
+            HitRegion part; int piece; unsigned location;
+            float t=zombie_ray_part(&e->zombies[i],o,d,&part,&piece,&location);
+            if(t<best) { best=t; index=i; region=part; part_index=piece; mark=location; }
             t=tether_ray(&e->zombies[i],o,d,best);
             if(t<best) { best=t; index=i; region=HIT_NONE; }
         }
@@ -581,7 +1467,7 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
             float hi[]={c->deer_x+.52f,1.43f,c->deer_z+.52f};
             float hit=ray_box(o,d,lo,hi);
             if(hit<best) {
-                blood_hit(e,o,d,hit);
+                blood_hit(e,o,d,hit,1);
                 c->deer_alive=0; c->hunted++;
                 e->feedback=.6f; e->last_headshot=0;
                 result=HIT_BODY;
@@ -589,7 +1475,7 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
             }
         }
         if(victim) {
-            blood_hit(e,o,d,best);
+            blood_hit(e,o,d,best,1);
             static const int damage[WEAPONS]={30,16,38,100};
             *victim->health=*victim->health>damage[g->weapon]?*victim->health-damage[g->weapon]:0;
             *victim->hurt=.45f;
@@ -601,13 +1487,130 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,const World *w,Combatant players[
             e->feedback=.6f; e->last_headshot=0; result=HIT_BODY;
             continue;
         }
-        if(index<0) continue;
-        if(region==HIT_NONE) { blood_hit(e,o,d,best); e->zombies[index].severed=1; e->feedback=.6f; e->last_headshot=0; }
-        else { blood_hit(e,o,d,best); weapon_damage(e,index,region,g->weapon); result=region; }
+        if(index<0) {
+            hit_corpse(e,o,d,best,power);
+            if(best<99) world_hit(w,o[0]+best*d[0],o[1]+best*d[1],o[2]+best*d[2],
+                                  d[0]*power*3,d[1]*power*3,d[2]*power*3,.025f,power);
+            continue;
+        }
+        if(region==HIT_NONE) { blood_hit(e,o,d,best,1); e->zombies[index].severed=1; e->feedback=.6f; e->last_headshot=0; }
+        else {
+            Zombie *z=&e->zombies[index];
+            unsigned level=wound_level(z,part_index,mark,power);
+            unsigned damage=z->part_damage[part_index]+power;
+            z->part_damage[part_index]=(unsigned char)(damage>3?3:damage);
+            Zombie before_damage;
+            if(part_index!=1 && part_index!=2 && (damage>=3 || g->weapon==SHOTGUN)) before_damage=*z;
+            int dead=weapon_damage(e,index,region,g->weapon,d);
+            int separable=part_index>=3 || (part_index==0 && dead);
+            int detach=separable && (damage>=3 || (dead && g->weapon==SHOTGUN));
+            if(detach) {
+                unsigned bits=1u<<part_index;
+                if(part_index==5 || part_index==6) bits|=1u<<(part_index+2);
+                bits&=~z->detached;
+                detach_parts(z,&before_damage,bits,d[0],d[2],2.8f+power);
+                if(z->kind==MUSCLE && !dead && (region==HIT_LEG || region==HIT_OTHER_LEG)) {
+                    z->crippled=1;
+                    if(!z->ragdoll && !z->held && z->state!=Z_RISING) { z->state=Z_FALLING; z->age=0; }
+                }
+            }
+            blood_hit(e,o,d,best,detach?3:level);
+            result=region;
+        }
     }
     if(g->weapon==SNIPER) game_reload(g);
     return result;
 }
+#include "melee.inc"
+static void kick_contact(Enemies *e,Game *g,const World *w,int apply,Combatant team[],int count) {
+    float a=g->yaw*PI/180,fx=cosf(a),fz=sinf(a),best=KICK_REACH;
+    float origin[]={g->x,game_eye(g)-.55f,g->z};
+    float impact[3]={0},impact_dir[2]={0};
+    Zombie *target=NULL;
+    for(int i=0;i<MAX_ZOMBIES;i++) {
+        Zombie *z=&e->zombies[i];
+        if(!can_knock_down(z)) continue;
+        float dx=z->x-g->x,dz=z->z-g->z,distance=hypotf(dx,dz);
+        if(distance>KICK_REACH+.9f || dx*fx+dz*fz<distance*.87f) continue;
+        ZombiePart parts[10]; zombie_parts(z,parts);
+        int piece=z->detached&(1u<<1)?2:1;
+        float axes[3][3],center[3];
+        if(z->ragdoll) {
+            zombie_rag_box(z,piece,&parts[piece],axes);
+            center[0]=parts[piece].x; center[1]=parts[piece].y; center[2]=parts[piece].z;
+        } else zombie_part_frame(z,&parts[piece],center,axes);
+        float direction[]={center[0]-origin[0],center[1]-origin[1],center[2]-origin[2]};
+        if(fabsf(direction[1])>1.f || unit3(direction)<.001f) continue;
+        HitRegion region;
+        float hit=zombie_ray(z,origin,direction,&region);
+        if(hit>=best || world_ray(w,origin,direction,hit)<hit-.005f) continue;
+        best=hit; target=z;
+        for(int k=0;k<3;k++) impact[k]=origin[k]+direction[k]*hit;
+        float horizontal=hypotf(direction[0],direction[2]);
+        impact_dir[0]=horizontal>.01f?direction[0]/horizontal:fx;
+        impact_dir[1]=horizontal>.01f?direction[2]/horizontal:fz;
+    }
+    Game *friend=NULL;
+    for(int i=0;i<count;i++) {
+        Game *p=team[i].game;
+        if(p==g || *team[i].health<=0 || p->fallen || p->frenzy || infection_warning(p) ||
+           team[i].grab->state!=GRAB_NONE || team[i].grab->cooldown>0) continue;
+        float dx=p->x-g->x,dz=p->z-g->z,d=hypotf(dx,dz);
+        if(d<.001f || dx*fx+dz*fz<.87f*d || fabsf(p->y-g->y)>1.25f) continue;
+        float dir[]={dx,p->y-.48f-origin[1],dz};
+        unit3(dir);
+        float lo[]={p->x-.30f,p->y-1.55f,p->z-.30f};
+        float hi[]={p->x+.30f,p->y+.18f,p->z+.30f};
+        float hit=ray_box(origin,dir,lo,hi);
+        if(hit>=best || world_ray(w,origin,dir,hit)<hit-.005f) continue;
+        best=hit; friend=p;
+        for(int j=0;j<3;j++) impact[j]=origin[j]+dir[j]*hit;
+        impact_dir[0]=dx/d; impact_dir[1]=dz/d;
+    }
+    if(!target && !friend) {
+        float direction[]={fx,0,fz};
+        g->kick_forward=fmaxf(.35f,world_ray(w,origin,direction,KICK_REACH));
+        g->kick_side=0; g->kick_height=-.38f;
+        return;
+    }
+    g->kick_forward=(impact[0]-g->x)*fx+(impact[2]-g->z)*fz;
+    g->kick_side=(impact[2]-g->z)*fx-(impact[0]-g->x)*fz;
+    g->kick_height=impact[1]-game_eye(g);
+    if(!apply) return;
+    if(friend) {
+        target=&e->zombies[MAX_ZOMBIES+friend->slot];
+        *target=(Zombie){.state=Z_WALKING,.x=friend->x,.z=friend->z,
+                         .yaw=90-friend->yaw,.elevation=friend->y-EYE_HEIGHT};
+        friend->fallen=1;
+        friend->kick_pending=friend->sprint=friend->running_jump=0;
+        friend->slide=friend->crouch=friend->kick_left=friend->run_pose=friend->motion=friend->vy=0;
+    }
+    knock_down(target,impact_dir[0],impact_dir[1],g->flying_kick?20.f:8.f);
+}
+
+void enemies_interact(Enemies *e,Game *g,World *w) {
+    if(game_near_door(g,w)>=0) { game_interact(g,w); return; }
+    if(e->health<=0 || g->kick_left>0 || g->frenzy || infection_warning(g) || grapple_busy(e)) return;
+    g->kick_left=KICK_SECONDS;
+    g->kick_pending=1;
+    g->flying_kick=!g->grounded && g->running_jump;
+    kick_contact(e,g,w,0,NULL,0);
+}
+
+void enemies_kick_tick(Enemies *e,Game *g,const World *w) {
+    kick_team(e,g,w,NULL,0);
+}
+void kick_team(Enemies *e,Game *g,const World *w,Combatant team[],int count) {
+    if(!g->kick_pending) return;
+    if(g->kick_left>KICK_SECONDS-KICK_IMPACT) {
+        if(count>1) kick_contact(e,g,w,0,team,count);
+        return;
+    }
+    g->kick_pending=0;
+    if(e->health<=0 || grapple_busy(e) || g->frenzy || infection_warning(g)) return;
+    kick_contact(e,g,w,1,team,count);
+}
+
 static void dirt_emit(Enemies *e,const Zombie *z) {
     for(int i=0;i<5;i++) {
         Dirt *p=&e->dirt[e->dirt_cursor++%MAX_DIRT];
@@ -716,6 +1719,38 @@ static int approach_roof(const World *w,Zombie *z,const Building *b) {
     return 1;
 }
 
+static void mansion_path(Enemies *e,World *w,Game *g,Zombie *z) {
+    int up=g->y-EYE_HEIGHT>1.45f;
+    float x=z->x,zz=z->z,tx=g->x,tz=g->z;
+    if(w->houses[0].open!=2 && z->elevation<.01f && zz>7 && zz<8.6f && fabsf(x)<.95f &&
+       fabsf(g->x)<9 && fabsf(g->z)<7 && w->houses[0].door<.8f)
+        w->houses[0].open=1;
+    if(up && z->elevation>2.92f && zz< -5.22f && fabsf(x)<1.8f && g->z> -5.22f) { tx=g->x<0?-2.f:2.f; tz=-6.1f; }
+    else if(fabsf(x)<1.55f && zz< -1.84f && zz> -5.56f) {
+        tx=0; tz=up?-6.1f:-1.4f;
+        if(fabsf(g->x)<1.55f && g->z< -1.84f && g->z> -5.56f) tz=g->z;
+    } else if(z->elevation>2.92f) {
+        if(!up && zz< -5.55f && fabsf(x)<.6f) { tx=0; tz=-4.8f; }
+        else {
+            int ix=(int)roundf(x*2)+20,iz=(int)roundf(zz*2)+16,best=99999;
+            for(int a=ix-1;a<=ix+1;a++) for(int b=iz-1;b<=iz+1;b++) {
+                if(a<0 || a>=41 || b<0 || b>=33) continue;
+                int d=e->upstairs[b*41+a];
+                if(d<0 || d>=best) continue;
+                best=d; tx=(a-20)*.5f; tz=(b-16)*.5f;
+            }
+            if(!best && up) { tx=g->x; tz=g->z; }
+        }
+    } else {
+        Game goal=*g;
+        if(up) { goal.x=0; goal.z=-1.5f; }
+        if(!up || hypotf(x,zz+1.5f)>.55f) { choose_direction(e,w,&goal,z); return; }
+        tx=0; tz=-2.5f;
+    }
+    float len=fmaxf(.001f,hypotf(tx-x,tz-zz));
+    z->dir_x=(tx-x)/len; z->dir_z=(tz-zz)/len;
+}
+
 static int viral_leap(Enemies *e,const World *w,Zombie *z,int index,Combatant *target,float distance,float dt) {
     Game *g=target->game;
     if(z->kind!=VIRAL || z->state!=Z_WALKING || z->legs || z->climbing) { z->leap=0; return 0; }
@@ -748,21 +1783,26 @@ static int viral_leap(Enemies *e,const World *w,Zombie *z,int index,Combatant *t
     return 1;
 }
 
-void enemies_update(Enemies *e,const World *w,Game *g,float dt) {
+void enemies_update(Enemies *e,World *w,Game *g,float dt) {
     e->feedback=fmaxf(0,e->feedback-dt); e->hurt=fmaxf(0,e->hurt-dt);
     Combatant player={g,&e->grab,&e->health,&e->hurt};
     enemies_update_team(e,w,&player,1,dt);
 }
 
-void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count,float dt) {
+void enemies_update_team(Enemies *e,World *w,Combatant players[],int count,float dt) {
     dt=clampf(dt,0,.02f);
     blood_tick(e,dt);
+    world_debris(w,dt);
     Combatant *anchor=NULL;
     for(int i=0;i<count;i++) if(*players[i].health>0) {
         if(!anchor || (anchor->grab->state!=GRAB_NONE && players[i].grab->state==GRAB_NONE))
             anchor=&players[i];
     }
     if(!anchor) return;
+    if(anchor->game->fallen || anchor->game->special>=2)
+        for(int i=0;i<count;i++) if(*players[i].health>0 && !players[i].game->fallen && players[i].game->special<2) {
+            anchor=&players[i]; break;
+        }
     Game *g=anchor->game;
     int alive=enemies_alive(e);
     e->nav_left-=dt;
@@ -788,12 +1828,44 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
         p->x+=p->vx*dt; p->y+=p->vy*dt; p->z+=p->vz*dt;
         if(p->y<.025f) { p->y=.025f; p->vy=0; p->vx*=.9f; p->vz*=.9f; }
     }
+    RagWorld rag_scenes[BODY_COUNT]={0};
+    for(int i=0;i<count;i++) {
+        Game *p=players[i].game;
+        if(!p->fallen || dt<=0) continue;
+        int id=MAX_ZOMBIES+p->slot;
+        Zombie *body=&e->zombies[id];
+        body->age+=dt;
+        rag_near(&rag_scenes[id],w,body);
+        rag_tick(body,&rag_scenes[id],w,dt);
+        /* Se o quadril ficar apoiado num obstaculo, busque piso livre ao redor. */
+        if(body->ragdoll==1 && !body->tethered && body->age>3) {
+            for(int k=0;k<96;k++) {
+                float radius=.4f*(1+k/12), angle=k*PI/6;
+                float x=body->x+radius*cosf(angle), z=body->z+radius*sinf(angle);
+                float y=world_surface(w,x,z,body->elevation+.32f);
+                if(world_player_blocked(w,x,y+EYE_HEIGHT,z,.36f)) continue;
+                body->x=x; body->z=z; body->elevation=y; body->ragdoll=2; body->age=0;
+                break;
+            }
+        }
+        p->x=body->x; p->z=body->z; p->y=body->elevation+EYE_HEIGHT;
+        p->fallen=body->ragdoll;
+        if(!p->fallen) {
+            body->state=Z_UNUSED; p->grounded=1;
+            players[i].grab->cooldown=.6f;
+        }
+    }
     for(int i=0;i<MAX_ZOMBIES;i++) {
         Zombie *z=&e->zombies[i]; if(z->state==Z_UNUSED) continue;
         float old=z->age; z->age+=dt; z->flash=fmaxf(0,z->flash-dt);
+        if(dt>0 && (z->ragdoll || z->detached)) {
+            rag_near(&rag_scenes[i],w,z);
+            rag_tick(z,&rag_scenes[i],w,dt);
+        }
+        if(z->state==Z_RAGDOLL) continue;
         if(z->state==Z_DEAD) {
             if(z->age>6) z->state=Z_UNUSED;
-            if(z->elevation>0)
+            if(!z->ragdoll && z->elevation>0)
                 z->elevation=fmaxf(world_surface(w,z->x,z->z,z->elevation+.04f),z->elevation-dt*5);
             continue;
         }
@@ -816,13 +1888,13 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
             if(z->age>=1.2f) { z->state=z->crippled?Z_CRAWLING:Z_WALKING; z->age=0; }
             continue;
         }
-        if(z->held) continue;
+        if(z->held || z->tethered) continue;
         Combatant *target=anchor;
         float best=INFINITY;
         for(int j=0;j<count;j++) {
             Combatant *candidate=&players[j];
             const Game *player=candidate->game;
-            if(*candidate->health<=0) continue;
+            if(*candidate->health<=0 || player->fallen || player->special>=2) continue;
             float distance=hypotf(player->x-z->x,player->z-z->z);
             if(distance<best && (candidate==anchor || (distance<16 &&
                (target_roof(w,player) || clear_segment(w,z->x,z->z,player->x,player->z,.34f))))) {
@@ -830,8 +1902,14 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
             }
         }
 
+        if(target->game->fallen || target->game->special>=2) continue;
         Game *player=target->game;
         const Building *roof=target_roof(w,player);
+        if(w->map==MAP_MANSION) {
+            float floor=world_surface(w,z->x,z->z,z->elevation+.27f);
+            z->elevation=fmaxf(floor,z->elevation-dt*8);
+            if(z->elevation-floor<.27f) z->elevation=floor;
+        }
         if(w->map==MAP_CITY) {
             if(climb_wall(w,z,roof,dt)) continue;
             if(z->elevation>0)
@@ -846,16 +1924,23 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
            clear_segment(w,z->x,z->z,player->x,player->z,.05f)) {
             z->yaw=atan2f(dx,dz)*180/PI;
             if(z->kind==INFECTIOUS && target->grab->state==GRAB_NONE && z->attack_left<=0) {
-                if(!player->infected) { player->infected=1; player->infection_clock=22; }
+                if(!player->hybrid) {
+                    if(rand01(e)<.30f) {
+                        player->hybrid=1+(int)(rand01(e)*3);
+                        player->infected=player->frenzy=player->episodes=0;
+                        player->infection_clock=0;
+                    } else if(!player->infected) { player->infected=1; player->infection_clock=22; }
+                }
                 z->attack_left=4; z->bite_pose=1; *target->hurt=.35f;
             }
             if((z->kind!=INFECTIOUS || target->grab->state!=GRAB_NONE) &&
                grapple_try_zombie(e,w,player,target->grab,*target->health,i)) continue;
-            if(dist<1.15f) continue;
+            if(dist<1.15f && fabsf(player->y-EYE_HEIGHT-z->elevation)<.26f) continue;
         }
         z->think_left-=dt;
         if(z->think_left<=0) {
-            if(roof && z->elevation<.10f && fabsf(z->x-roof->x)<3.27f &&
+            if(w->map==MAP_MANSION) mansion_path(e,w,player,z);
+            else if(roof && z->elevation<.10f && fabsf(z->x-roof->x)<3.27f &&
                fabsf(z->z-roof->z)<3.27f) {
                 float side=z->x>=roof->x?1.f:-1.f;
                 Game approach=*player;
@@ -892,6 +1977,10 @@ void enemies_update_team(Enemies *e,const World *w,Combatant players[],int count
             z->think_left=0;
         }
         z->phase+=dt*(z->state==Z_CRAWLING?5:z->kind==VIRAL?(z->legs?9:13):z->kind==MUSCLE?5.4f:8);
+    }
+    if(dt>0) {
+        rag_collisions(e,w,dt);
+        rag_body_contacts(e,w,rag_scenes);
     }
 }
 
@@ -953,9 +2042,9 @@ void campaign_update(Enemies *e,const World *w,Game *const alive[],int slots,flo
                 if(z->held || (z->state!=Z_WALKING && z->state!=Z_CRAWLING) ||
                    hypotf(trap_sites[i][0]-z->x,trap_sites[i][1]-z->z)>(i==1?.82f:1.42f)) continue;
                 if(i==1) {
-                    weapon_damage(e,j,HIT_LEG,PISTOL);
+                    weapon_damage(e,j,HIT_LEG,PISTOL,NULL);
                     if(z->state!=Z_DEAD) { z->stun=3; z->knock_pose=1; }
-                } else weapon_damage(e,j,i==0?HIT_HEAD:HIT_BODY,i==0?SHOTGUN:SNIPER);
+                } else weapon_damage(e,j,i==0?HIT_HEAD:HIT_BODY,i==0?SHOTGUN:SNIPER,NULL);
                 c->traps[i]=i==1?7.f:10.f;
                 break;
             }

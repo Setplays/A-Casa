@@ -248,7 +248,7 @@ static void test_route(void) {
     guest.outgoing.actions=LAN_ROUTE_A; tick(20);
     assert(wa.map==MAP_CITY && wb.map==MAP_CITY && eb.wave.number==6);
     assert(eb.wave.entry && eb.wave.rest>28 && eb.campaign.phase==ROUTE_PLAY);
-    assert(b.wallet==50 && a.wallet==50);
+    assert(b.wallet==100 && a.wallet==100);
     host.members[1].game.x=wa.supplies[0].x;
     host.members[1].game.z=wa.supplies[0].z; tick(15);
     assert(eb.campaign.food==1 && eb.campaign.collected==1);
@@ -318,6 +318,29 @@ int main(void) {
     assert(host.ready && guest.ready);
     assert(fabsf(b.x-1.4f)<.01f && guest.members[0].game.x==a.x);
 
+    /* Voadora do anfitriao, estado do convidado e retorno ao controle. */
+    a.x=7; a.z=12;
+    host.members[1].game.x=7; host.members[1].game.z=8;
+    keys.actions=LAN_SPRINT|LAN_JUMP; keys.forward=1; keys.interact=1;
+    tick(1); keys.interact=0; keys.actions=LAN_SPRINT;
+    tick(19);
+    assert(a.flying_kick && host.members[1].game.fallen);
+    assert(a.z<10.7f);
+    keys.forward=0; keys.actions=0;
+    tick(20);
+    assert(b.fallen && eb.zombies[MAX_ZOMBIES+1].ragdoll==1 && eb.health==100);
+    assert(b.z<6.6f && !guest.prediction.running);
+    guest.outgoing.actions=LAN_FIRE; tick(15); assert(b.magazine==12);
+    int getting_up=0;
+    for(int j=0;j<460 && b.fallen;j++) { tick(1); getting_up|=b.fallen==2; }
+    assert(getting_up && !b.fallen && eb.health==100);
+    /* Chute do convidado no anfitriao. */
+    a.x=7; a.z=9; host.members[1].game.x=7; host.members[1].game.z=11;
+    guest.outgoing.interact=1; tick(40);
+    assert(a.fallen && guest.members[0].game.fallen && eb.zombies[MAX_ZOMBIES].ragdoll);
+    tick(480); assert(!a.fallen && !guest.members[0].game.fallen);
+    game_init(&a); game_init(&host.members[1].game); host.members[1].game.x=1.4f;
+    tick(20);
     guest.outgoing.forward=1;
     tick(48);
     guest.outgoing.forward=0;
@@ -329,9 +352,30 @@ int main(void) {
     guest.outgoing.actions=LAN_FIRE;
     tick(25);
     assert(b.magazine==11 && a.magazine==12 && ea.kills==1 && eb.kills==1);
+    assert((eb.zombies[0].wounds[0]&3)==1);
+    assert(eb.impact_cursor>0 && eb.impacts[0].strength==1);
     guest.outgoing.actions=LAN_RELOAD;
     tick(220);
     assert(b.magazine==12 && b.reserve==47);
+
+    /* E do convidado aplica impulso no anfitriao e replica as articulacoes. */
+    Zombie *kicked=&ea.zombies[2];
+    *kicked=(Zombie){.state=Z_WALKING,.x=host.members[1].game.x,
+                     .z=host.members[1].game.z-1.55f};
+    float before=kicked->z;
+    ea.zombies[3]=(Zombie){.state=Z_WALKING,.x=kicked->x,.z=before-1.25f,.stun=2};
+    guest.outgoing.interact=1;
+    tick(32);
+    assert(kicked->state==Z_RAGDOLL && eb.zombies[2].state==Z_RAGDOLL);
+    assert(b.kick_left>0 && a.kick_left==0 && kicked->z<before-.25f);
+    assert(fabsf(kicked->rag_points[2].pos[2]-eb.zombies[2].rag_points[2].pos[2])<.25f);
+    assert(eb.zombies[2].rag_points[0].sy==.42f && b.kick_forward>1.f);
+    assert(fabsf(eb.zombies[2].rag_points[9].sy-.38f)<.001f);
+    assert(fabsf(eb.zombies[2].rag_points[9].pos[1]-kicked->rag_points[9].pos[1])<.19f);
+    tick(45);
+    assert(ea.zombies[3].state==Z_RAGDOLL && eb.zombies[3].state==Z_RAGDOLL);
+    kicked->state=Z_UNUSED;
+    ea.zombies[3].state=Z_UNUSED;
 
     /* O convidado abre a porta e ambos recebem o mesmo estado. */
     host.members[1].game.x=0; host.members[1].game.z=4.7f;
@@ -358,9 +402,9 @@ int main(void) {
     ea.wave.pending=0;
     for(int j=0;j<MAX_ZOMBIES;j++) ea.zombies[j].state=Z_UNUSED;
     host.members[1].game.wallet=1000; tick(15);
-    assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1050);
+    assert(eb.wave.rest>58 && eb.wave.players==2 && b.wallet==1100);
     guest.outgoing.buy=RIFLE+1; tick(15);
-    assert(b.weapon==RIFLE && b.wallet==700 && a.weapon==PISTOL);
+    assert(b.weapon==RIFLE && b.wallet==750 && a.weapon==PISTOL);
     guest.outgoing.actions=LAN_VOTE; tick(15);
     assert(eb.wave.votes==2 && eb.wave.rest>0);
     keys.actions=LAN_VOTE; tick(1); keys.actions=0; tick(15);
@@ -369,11 +413,33 @@ int main(void) {
     assert(b.wallet==1000 && b.weapon==RIFLE);
     test_rescue();
     test_four_players();
+    keys.actions=LAN_RESET; tick(1); keys.actions=0;
+    ea.wave.enabled=ea.spawning=0;
+    wa.clock=77; tick(24);
+    guest.outgoing.side=1;
+    for(int i=0;i<28;i++) { guest.outgoing.actions=LAN_SPRINT; tick(1); }
+    for(int i=0;i<24;i++) { guest.outgoing.actions=LAN_SPRINT|LAN_DUCK; tick(1); }
+    assert(host.members[1].game.slide>0 && b.slide>0 && b.crouch>.6f);
+    assert(fabsf(wa.clock-wb.clock)<.15f);
+    guest.outgoing.side=0; guest.outgoing.actions=0;
     test_delayed_network();
     test_route();
     test_parallel_grabs();
     test_viral_prone_replication();
     test_frenzy_damage();
+    keys=(LanInput){.actions=LAN_RESET,.yaw=-90}; tick(1); keys.actions=0; tick(16);
+    ea.wave.enabled=ea.spawning=0;
+    a.x=7; a.z=10; a.hybrid=H_SLIME;
+    host.members[1].game.x=7; host.members[1].game.z=6;
+    keys.actions=LAN_FISTS|LAN_ALT; tick(1); keys.actions=LAN_ALT; tick(25);
+    assert(b.fallen && guest.members[0].game.fists && guest.members[0].game.special==1);
+    assert(guest.members[0].game.hybrid==H_SLIME && guest.members[0].game.rope[9][2]>0);
+    keys.actions=0; tick(14); assert(!guest.members[0].game.special && eb.health==100);
+    world_hit(&wa,3,1,0,10,0,0,.1f,20);
+    tick(20); assert(wa.damage_id && wb.damage_id==wa.damage_id);
+    assert(!world_blocked(&wb,3,0,.12f));
+    keys.actions=LAN_RESET; tick(1); keys.actions=0; tick(20);
+    assert(!wb.damage_id && world_blocked(&wb,3,0,.12f));
     lan_close(&guest); lan_close(&host);
     puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");
 }

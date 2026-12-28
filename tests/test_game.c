@@ -50,6 +50,16 @@ int main(void) {
     /* Coleta unica e conservacao da reserva. */
     game_init(&g); g.x=0; g.z=-1.1f; advance(&g,.1f);
     assert(g.reserve==72 && g.ammo_taken[0]); advance(&g,1); assert(g.reserve==72);
+    /* Deslize contra parede e tentativa de levantar sob uma viga. */
+    game_init(&g); g.z=5; g.sprint=1;
+    for(int i=0;i<10;i++) game_move(&g,&world,1.f/120,1,0,0);
+    g.duck=1; game_move(&g,&world,1.f/120,1,0,0); assert(g.slide>0);
+    advance(&g,.3f); assert(!g.slide && g.z>3.4f && g.z<3.6f);
+    world.box_count=1; world.house_count=0;
+    world.boxes[0]=(Box){.z=g.z,.y=1.48f,.sx=2,.sy=.2f,.sz=2,.solid=BOX_GROUND};
+    g.duck=0; advance(&g,.5f);
+    assert(g.crouch>.5f && game_eye(&g)<1.38f);
+    g.x=3; advance(&g,.5f); assert(!g.crouch);
     puts("OK: municao, cadencia, recarga parcial, portas, 4 interiores, jardim, limites, diagonal, pulo e coleta unica.");
     return 0;
 }

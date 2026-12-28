@@ -54,7 +54,7 @@ static void test_viral_leap(void) {
 int main(void) {
     reset(); e.zombies[0].z=-4; assert(!grapple_try_start(&e,&w,&g,0));
     reset(); g.grounded=0; assert(!grapple_try_start(&e,&w,&g,0));
-    reset(); w.box_count=1; w.boxes[0]=(Box){0,1,-.5f,3,2,.1f,0,0,0,1};
+    reset(); w.box_count=1; w.boxes[0]=(Box){0,1,-.5f,3,2,.1f,0,0,0,1,TEX_NONE};
     assert(!grapple_try_start(&e,&w,&g,0)); /* sem agarrar atraves da parede */
     reset(); start(); assert(e.health==100 && grapple_busy(&e));
     for(int i=0;i<50;i++) grapple_input(&e,1);
@@ -81,7 +81,7 @@ int main(void) {
     PlayerView floor=grapple_view(&e,&g);
     assert(fabsf(floor.y-.24f)<.001f && floor.roll>60 && e.grab.blood>=.99f);
     /* Empurrao encontra uma parede e nao atravessa o collider. */
-    reset(); w.box_count=1; w.boxes[0]=(Box){0,1,-1.9f,10,2,.2f,0,0,0,1}; start();
+    reset(); w.box_count=1; w.boxes[0]=(Box){0,1,-1.9f,10,2,.2f,0,0,0,1,TEX_NONE}; start();
     for(int i=0;i<QTE_TAPS;i++) tap();
     advance(1.1f);
     assert(!grapple_busy(&e) && !world_blocked(&w,e.zombies[0].x,e.zombies[0].z,.34f));

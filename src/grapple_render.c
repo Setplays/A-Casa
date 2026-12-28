@@ -123,7 +123,7 @@ static void label(float x,float y,const char *s) {
     glColor3f(1,.90f,.70f); glRasterPos2f(x,y);
     while(*s) glutBitmapCharacter(GLUT_BITMAP_9_BY_15,*s++);
 }
-void draw_grapple_overlay(const Enemies *e,int width,int height) {
+void draw_grapple_overlay(const Enemies *e,int width,int height,const char *interact) {
     const Grapple *q=&e->grab;
     if(q->blood>0) {
         float b=q->blood;
@@ -156,7 +156,9 @@ void draw_grapple_overlay(const Enemies *e,int width,int height) {
     float x=width*.5f-220,y=height*.22f;
     if(q->state==GRAB_ENTER||q->state==GRAB_MASH) {
         rect(x-12,y-10,464,113,.045f,.04f,.03f,.92f);
-        label(x+15,y+73,q->state!=GRAB_ENTER?"APERTE [E] REPETIDAMENTE PARA ESCAPAR":
+        char prompt[80];
+        snprintf(prompt,sizeof prompt,"APERTE [%s] REPETIDAMENTE PARA ESCAPAR",interact);
+        label(x+15,y+73,q->state!=GRAB_ENTER?prompt:
                        q->attacker?"UM JOGADOR EM SURTO TE AGARROU!":"O ZUMBI TE AGARROU!");
         int needed=grapple_taps_needed(q);
         float progress=fminf(1,(float)q->taps/needed);

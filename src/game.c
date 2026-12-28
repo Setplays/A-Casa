@@ -1,5 +1,6 @@
 #include "game.h"
 #include <math.h>
+#include <stddef.h>
 static float clampf(float v,float lo,float hi) { return fmaxf(lo,fminf(v,hi)); }
 static int circle_box(float x,float z,float radius,float x0,float x1,float z0,float z1) {
     float dx=x-clampf(x,x0,x1),dz=z-clampf(z,z0,z1);
@@ -7,6 +8,7 @@ static int circle_box(float x,float z,float radius,float x0,float x1,float z0,fl
 }
 /* Porta articulada: transformar jogador para o espaco local da folha. */
 int door_blocked(const House *h,float progress,float x,float z,float radius) {
+    if(h->open==2) return 0;
     float a=progress*PI/2,dx=x-(h->x-.7f),dz=z-(h->z+h->d/2+.11f);
     float lx=cosf(a)*dx-sinf(a)*dz,lz=sinf(a)*dx+cosf(a)*dz;
     return circle_box(lx,lz,radius,0,1.4f,-.06f,.06f);
@@ -15,7 +17,7 @@ int world_blocked(const World *w,float x,float z,float radius) {
     if(fabsf(x)+radius>MAP_EDGE || fabsf(z)+radius>MAP_EDGE) return 1;
     for(int i=0;i<w->box_count;i++) {
         const Box *b=&w->boxes[i];
-        if(b->solid==BOX_GROUND && circle_box(x,z,radius,b->x-b->sx/2,b->x+b->sx/2,
+        if(b->solid==BOX_GROUND && b->y-b->sy/2<1.8f && circle_box(x,z,radius,b->x-b->sx/2,b->x+b->sx/2,
                                   b->z-b->sz/2,b->z+b->sz/2)) return 1;
     }
     for(int i=0;i<w->house_count;i++)
@@ -23,15 +25,18 @@ int world_blocked(const World *w,float x,float z,float radius) {
     return 0;
 }
 int world_player_blocked(const World *w,float x,float y,float z,float radius) {
-    if(w->map!=MAP_MANSION && w->map!=MAP_CITY) return world_blocked(w,x,z,radius);
+    return stance_blocked(w,x,y,z,radius,0);
+}
+int stance_blocked(const World *w,float x,float y,float z,float radius,float crouch) {
+    if(w->map!=MAP_MANSION && w->map!=MAP_CITY && !crouch) return world_blocked(w,x,z,radius);
     if(fabsf(x)+radius>MAP_EDGE || fabsf(z)+radius>MAP_EDGE) return 1;
     float feet=y-EYE_HEIGHT;
     for(int i=0;i<w->box_count;i++) {
         const Box *b=&w->boxes[i];
-        if(!b->solid || b->y-b->sy/2>y+.08f) continue;
+        if(!b->solid || b->y-b->sy/2>y+.08f-.66f*crouch) continue;
         float top=b->y+b->sy/2;
-        float distance=b->solid==BOX_PLATFORM?.01f:radius;
-        if(top<=feet+(b->solid==BOX_PLATFORM?.27f:.045f)) continue;
+        float distance=(b->solid==BOX_PLATFORM || b->solid==BOX_STEP)?.0001f:radius;
+        if(top<=feet+(b->solid==BOX_STEP?.27f:.012f)) continue;
         if(circle_box(x,z,distance,b->x-b->sx/2,b->x+b->sx/2,b->z-b->sz/2,b->z+b->sz/2)) return 1;
     }
     for(int i=0;i<w->house_count;i++)
@@ -46,15 +51,19 @@ int world_weapon_allowed(const World *w,int weapon) {
     return 1;
 }
 
-float world_surface(const World *w,float x,float z,float max_height) {
+float world_surface_boxes(const World *w,float x,float z,float max_height,const unsigned short indexes[],int count) {
     float floor=0;
-    for(int i=0;i<w->box_count;i++) {
-        const Box *b=&w->boxes[i];
+    for(int i=0;i<count;i++) {
+        const Box *b=&w->boxes[indexes?indexes[i]:i];
         float top=b->y+b->sy/2;
-        if(b->solid==BOX_PLATFORM && top<=max_height && top>floor &&
-           fabsf(x-b->x)<=b->sx/2 && fabsf(z-b->z)<=b->sz/2) floor=top;
+        if((b->solid==BOX_PLATFORM || b->solid==BOX_STEP) && top<=max_height && top>floor &&
+           fabsf(x-b->x)<=b->sx/2+.0001f && fabsf(z-b->z)<=b->sz/2+.0001f) floor=top;
     }
     return floor;
+}
+
+float world_surface(const World *w,float x,float z,float max_height) {
+    return world_surface_boxes(w,x,z,max_height,NULL,w->box_count);
 }
 
 const WeaponSpec weapons[WEAPONS]={
@@ -93,19 +102,21 @@ void game_init(Game *g) {
     g->owned=1<<PISTOL; g->grounded=1; g->magazine=MAGAZINE_SIZE; g->reserve=48;
 }
 int game_shoot(Game *g) {
-    if(g->reloading || g->shot_left>0 || g->magazine<=0) return 0;
+    if(g->fists || g->kick_left>KICK_SECONDS-.31f || g->reloading || g->shot_left>0 || g->magazine<=0) return 0;
     --g->magazine; g->shot_left=weapons[g->weapon].cadence; g->flash_left=.09f; return 1;
 }
 int game_reload(Game *g) {
+    if(g->fists) return 0;
     if(g->reloading || g->magazine==weapons[g->weapon].capacity || g->reserve<=0) return 0;
     g->reloading=1; g->reload_left=weapons[g->weapon].reload; return 1;
 }
 int game_near_door(const Game *g,const World *w) {
+    if(g->y-EYE_HEIGHT>1.f) return -1;
     int selected=-1; float best=2.4f*2.4f;
     for(int i=0;i<w->house_count;i++) {
         const House *h=&w->houses[i];
         float dx=g->x-h->x,dz=g->z-(h->z+h->d/2),d=dx*dx+dz*dz;
-        if(d<best) { best=d; selected=i; }
+        if(h->open!=2 && d<best) { best=d; selected=i; }
     }
     return selected;
 }
@@ -116,24 +127,60 @@ void game_interact(Game *g,World *w) {
 void game_move(Game *g,const World *w,float dt,float forward,float side,int jump) {
     float yaw=g->yaw*PI/180,len=sqrtf(forward*forward+side*side);
     if(len>1) { forward/=len; side/=len; }
-    float dx=(cosf(yaw)*forward-sinf(yaw)*side)*5.0f*dt;
-    float dz=(sinf(yaw)*forward+cosf(yaw)*side)*5.0f*dt;
+    g->slide_delay=fmaxf(0,g->slide_delay-dt);
+    int moving=len>.1f;
+    if(g->grounded && !jump && !g->slide_delay && g->duck && !g->duck_prev &&
+       g->sprint && moving && g->run_pose>.30f) {
+        float launch=g->hybrid==H_VIRAL?15.f:10.8f;
+        g->slide_x=(cosf(yaw)*forward-sinf(yaw)*side)*launch;
+        g->slide_z=(sinf(yaw)*forward+cosf(yaw)*side)*launch;
+        g->slide=SLIDE_TIME; g->slide_delay=1.05f;
+    }
+    g->duck_prev=g->duck;
+    if(!g->grounded || jump) g->slide=0;
+    float next=(g->duck || g->slide>0)?fminf(1,g->crouch+dt*7):fmaxf(0,g->crouch-dt*6);
+    if(next>=g->crouch || !stance_blocked(w,g->x,g->y,g->z,PLAYER_RADIUS,next)) g->crouch=next;
+    if(g->crouch>.01f) jump=0;
+    float speed=g->crouch>.01f?2.35f:g->sprint?(g->hybrid==H_VIRAL?13.f:8.f):5.f;
+    /* Corrige interpenetracao antes de mover, inclusive apos reconciliacao LAN. */
+    if(w->map==MAP_CITY || w->map==MAP_MANSION) {
+        for(int i=0;i<w->box_count;i++) {
+            const Box *b=&w->boxes[i];
+            if(b->solid!=BOX_STEP || fabsf(g->x-b->x)>b->sx*.5f+.0001f ||
+               fabsf(g->z-b->z)>b->sz*.5f+.0001f) continue;
+            float top=b->y+b->sy*.5f+EYE_HEIGHT;
+            if(g->y<top-.001f) { g->y=top; g->grounded=1; g->vy=0; }
+        }
+    }
+    float dx=(cosf(yaw)*forward-sinf(yaw)*side)*speed*dt;
+    float dz=(sinf(yaw)*forward+cosf(yaw)*side)*speed*dt;
+    if(g->slide>0) {
+        float drag=.2f+.8f*g->slide/SLIDE_TIME;
+        dx=g->slide_x*dt*drag; dz=g->slide_z*dt*drag;
+        g->slide=fmaxf(0,g->slide-dt);
+    }
     float previous_x=g->x,previous_z=g->z;
     /* Eixos independentes permitem deslizar junto as paredes. */
-    if(!world_player_blocked(w,g->x+dx,g->y,g->z,PLAYER_RADIUS)) g->x+=dx;
-    if(!world_player_blocked(w,g->x,g->y,g->z+dz,PLAYER_RADIUS)) g->z+=dz;
+    if(!stance_blocked(w,g->x+dx,g->y,g->z,PLAYER_RADIUS,g->crouch)) g->x+=dx;
+    if(!stance_blocked(w,g->x,g->y,g->z+dz,PLAYER_RADIUS,g->crouch)) g->z+=dz;
     float travel=hypotf(g->x-previous_x,g->z-previous_z);
+    if(g->slide>0 && travel<dt*.5f) g->slide=0;
+    int fast=g->sprint && !g->crouch && travel>6.f*dt;
+    g->run_pose+=((fast && g->grounded)-g->run_pose)*fminf(1,dt*11);
+    if(g->grounded) g->running_jump=jump && fast;
+    if(g->kick_pending && g->running_jump) g->flying_kick=1;
     float intensity=g->grounded?clampf(travel/(5*fmaxf(dt,.0001f)),0,1):0;
     g->motion+=(intensity-g->motion)*fminf(1,dt*14);
-    if(g->grounded) g->bob+=travel*(g->frenzy?3.05f:1.9f);
-    if(jump && g->grounded) { g->vy=5; g->grounded=0; }
+    if(g->grounded && !g->slide) g->bob+=travel*(g->frenzy?3.05f:1.9f);
+    if(jump && g->grounded) { g->vy=g->hybrid==H_VIRAL?8:5; g->grounded=0; }
     float previous=g->y;
     g->vy-=15*dt; g->y+=g->vy*dt;
     if(w->map==MAP_MANSION || w->map==MAP_CITY) {
-        if(g->vy>0 && world_player_blocked(w,g->x,g->y,g->z,PLAYER_RADIUS)) {
+        if(g->vy>0 && stance_blocked(w,g->x,g->y,g->z,PLAYER_RADIUS,g->crouch)) {
             g->y=previous; g->vy=0;
         }
         float floor=world_surface(w,g->x,g->z,previous-EYE_HEIGHT+(g->grounded?.27f:.01f));
+        if(g->grounded && previous-EYE_HEIGHT-floor<=.27f) g->y=floor+EYE_HEIGHT;
         if(g->y<=floor+EYE_HEIGHT) { g->y=floor+EYE_HEIGHT; g->vy=0; g->grounded=1; }
         else g->grounded=0;
         return;
@@ -141,6 +188,7 @@ void game_move(Game *g,const World *w,float dt,float forward,float side,int jump
     /* Teto e verga: salto nao atravessa cobertura nem o topo da porta. */
     for(int i=0;i<w->house_count;i++) {
         const House *h=&w->houses[i]; float ceiling=100;
+        if(w->roofs&(1u<<i)) continue;
         if(fabsf(g->x-h->x)<h->w/2+.3f && fabsf(g->z-h->z)<h->d/2+.3f) ceiling=2.85f;
         if(fabsf(g->x-h->x)<1.0f && fabsf(g->z-(h->z+h->d/2))<.45f) ceiling=2.3f;
         if(g->y>ceiling) { g->y=ceiling; if(g->vy>0) g->vy=0; }
@@ -150,6 +198,7 @@ void game_move(Game *g,const World *w,float dt,float forward,float side,int jump
 void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
     /* Quem chama usa passos fixos de 1/120s; limitacao protege chamadas externas. */
     dt=clampf(dt,0,.02f);
+    g->kick_left=fmaxf(0,g->kick_left-dt);
     g->shot_left=fmaxf(0,g->shot_left-dt); g->flash_left=fmaxf(0,g->flash_left-dt);
     if(g->reloading) {
         g->reload_left-=dt;
@@ -159,7 +208,7 @@ void game_update(Game *g,World *w,float dt,float forward,float side,int jump) {
         }
     }
     for(int i=0;i<w->house_count;i++) {
-        House *h=&w->houses[i]; float next=clampf(h->door+(h->open?1:-1)*1.6f*dt,0,1);
+        House *h=&w->houses[i]; if(h->open==2) continue; float next=clampf(h->door+(h->open?1:-1)*1.6f*dt,0,1);
         /* Bloqueia a animacao quando a folha encontraria o jogador. */
         if(!door_blocked(h,next,g->x,g->z,PLAYER_RADIUS+.02f)) h->door=next;
     }
