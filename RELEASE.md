@@ -10,3 +10,5 @@ Testes de lógica, renderização e rede local realizados no Linux. O instalador
 
 SHA-256 do instalador
 `6749f9a5495d744f5ba8fc3f7892af60a406263e5b9be21df9811f7c01e257ee`
+
+[Código-fonte da versão 0.0.1](https://github.com/Setplays/A-Casa/tree/8ea3f59465c2620e4da6a308d60d6c17364b3b7a)
