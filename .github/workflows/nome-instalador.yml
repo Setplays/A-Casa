@@ -1,0 +1,52 @@
+name: Padronizar instalador de A Casa
+on:
+  release:
+    types: [published, edited]
+  workflow_call:
+    inputs:
+      release_id:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: ID numérico da release
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  nome:
+    if: ${{ !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Usar A_Casa_Setup.exe sem substituir arquivos
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RID: ${{ inputs.release_id || github.event.release.id }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/releases"
+          [[ "$RID" =~ ^[0-9]+$ ]] || exit 1
+          if [[ "$RID" == 501328945 ]]; then exit 0; fi
+          target=A_Casa_Setup.exe
+          for delay in 0 5 15 30; do
+            sleep "$delay"
+            assets=$(gh api --paginate "$api/$RID/assets?per_page=100" |
+              jq -sc 'add | map(select(.state == "uploaded" and (.name | test("\\.exe$";"i"))))')
+            if jq -e --arg name "$target" 'any(.[]; .name == $name)' <<<"$assets" >/dev/null; then
+              exit 0
+            fi
+            id=$(jq -r 'if length == 1 then . else map(select(.name | test("^a[ _-]?casa[ _-]?setup|^setup[._ -]";"i"))) end |
+              if length == 1 then .[0].id else empty end' <<<"$assets")
+            if [[ "$id" =~ ^[0-9]+$ ]]; then
+              gh api --method PATCH "$api/assets/$id" -f name="$target" -f label="$target" |
+                jq -e --arg name "$target" '.name == $name'
+              exit 0
+            fi
+          done
+          echo "::warning::Nenhum instalador único encontrado. Os arquivos foram preservados."
