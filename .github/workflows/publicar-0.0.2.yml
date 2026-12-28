@@ -1,0 +1,43 @@
+name: Publicar A Casa v0.0.2
+on:
+  push:
+    branches: ['publish/0.0.2']
+permissions:
+  contents: write
+concurrency: publicar-a-casa-002
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testar instalação em Windows x64 e comparar o executável
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path ./A_Casa_Setup.exe).Path
+          if ((Get-FileHash $setup).Hash -ne 'b0726e172d35d826332b607ac89189c9cec37fbcdaeb3d396ab0c6af67ab5b73') { throw 'Instalador divergente' }
+          $dir = Join-Path $env:RUNNER_TEMP 'A Casa'
+          $proc = Start-Process $setup -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Falha no instalador' }
+          $game = Join-Path $dir 'a_casa.exe'
+          if ((Get-FileHash $game).Hash -ne 'd3f856d0ba11d0089ca40a04783fa30b1cf3278a6394f6754a491875133def44') { throw 'Executavel divergente' }
+      - name: Publicar a versão estável
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Setplays/A-Casa
+        shell: pwsh
+        run: |
+          gh release create v0.0.2 A_Casa_Setup.exe --target 718a7d64f9b5d7c4d759f6cc8e742c77ac2544d0 --title "A Casa v0.0.2 — Versus e atualizações" --notes-file RELEASE.md
+      - name: Conferir consulta HTTPS e download pelo jogo instalado
+        shell: pwsh
+        run: |
+          $game = Join-Path $env:RUNNER_TEMP 'A Casa/a_casa.exe'
+          foreach ($delay in 5, 15, 30) {
+            Start-Sleep -Seconds $delay
+            $check = Start-Process $game -ArgumentList '--verify-release' -Wait -PassThru
+            Write-Host "Retorno do atualizador: $($check.ExitCode)"
+            if ($check.ExitCode -eq 0) { exit 0 }
+          }
+          throw 'Falha ao verificar os dados ou baixar a versao publicada'
