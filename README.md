@@ -1,4 +1,24 @@
-# A Casa
+# A Casa v0.0.2
+
+[Baixar A_Casa_Setup.exe para Windows x64](https://github.com/Setplays/A-Casa/releases/latest/download/A_Casa_Setup.exe)
+
+## Versus no Pátio 07
+
+Em **Multiplayer**, o anfitrião escolhe **Criar Versus**. Os convidados informam o IPv4 e a porta TCP do anfitrião e clicam em **Conectar**. A porta padrão é 27840. O anfitrião pode conferir os dados em **Esc → Multiplayer**. Pelo terminal, use `a_casa.exe --versus` para hospedar ou `a_casa.exe --join IPV4` para entrar. Todos precisam instalar a mesma versão.
+
+- De dois a quatro jogadores, com equipes Azul e Vermelha distribuídas automaticamente. A primeira equipe a marcar 15 abates vence. O anfitrião reinicia com **T**.
+- O pátio tem um corredor central sob o pórtico amarelo e duas rotas laterais. As caixas e os contêineres podem ser destruídos. As paredes externas delimitam o mapa.
+- As teclas **1–4** selecionam as quatro armas disponíveis desde o início. **5** equipa os punhos e **E** chuta. Tiros na cabeça causam dano dobrado. Não há dano entre aliados, zumbis ou resgate nesse modo.
+- O retorno leva três segundos. A proteção inicial dura dois segundos ou até o primeiro ataque. Para enfrentar zumbis com amigos, escolha **Criar horda**.
+
+## Atualização pelo GitHub
+
+A **v0.0.1** exige instalação manual da v0.0.2. A partir desta versão, abrir o jogo normalmente no Windows inicia uma consulta em segundo plano à última versão estável de Setplays/A-Casa. O menu principal exibe a situação da consulta. Se houver versão superior, o jogo pede autorização, baixa o instalador por HTTPS e confere seu SHA-256 com o valor publicado pelo GitHub. Só depois abre o assistente e fecha o jogo. Conclua a instalação no mesmo diretório. O arquivo `%APPDATA%\A_Casa.ini` mantém os controles e a sensibilidade.
+
+A consulta é opcional para jogar. Recusar o download ou estar offline mantém a versão instalada. A verificação volta a ocorrer ao abrir o jogo. Os modos iniciados diretamente pela linha de comando não interrompem a partida para consultar atualizações.
+
+Para publicar, use tags numéricas como `v0.0.3`, ajuste GAME_VERSION em src/update.h, a versão do menu e DisplayVersion no instalador. Anexe `A_Casa_Setup.exe` com esse nome na publicação original. O diagnóstico `a_casa.exe --verify-release` baixa a última versão em memória e valida o resumo sem executar o instalador. Códigos de saída 0 indicam sucesso, 2 falha na consulta e 3 falha no download ou no resumo.
+
 
 Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens usam geometria simples. As texturas são geradas pelo jogo, sem arquivos externos.
 
@@ -14,11 +34,11 @@ Equipe os punhos com **5** e segure **Shift** enquanto se move para ver o balan�
 
 ## Instalar e jogar no Windows
 
-Execute o instalador `A_Casa_Setup_Clima.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
+Execute o instalador `A_Casa_Setup.exe` em um Windows de 64 bits e abra **A Casa** pelo atalho na área de trabalho ou pelo menu Iniciar. O instalador inclui o jogo e o FreeGLUT incorporado ao executável. A opção de desinstalar fica em **Aplicativos instalados**.
 
 - **Jogo solo** inicia uma partida individual.
 - **Configurações** ajusta a sensibilidade do mouse de 25% a 300%. O jogo guarda o valor para a próxima abertura.
-- **Multiplayer → Hospedar** inicia uma partida na rede local. A porta padrão é **27840**. Aperte **Esc → Multiplayer** para ver os endereços IPv4 do anfitrião e a porta da sessão.
+- **Multiplayer → Criar horda** inicia uma partida na rede local. A porta padrão é **27840**. Aperte **Esc → Multiplayer** para ver os endereços IPv4 do anfitrião e a porta da sessão.
 - No segundo computador, abra **Multiplayer**, digite o IPv4 e a porta informados pelo anfitrião e selecione **Conectar**. Os computadores devem estar na mesma rede. Se o Windows pedir acesso ao jogo pelo Firewall, permita na rede privada.
 - **Esc** abre o menu da partida. **Jogar** volta ao jogo, e **Retornar à tela inicial** encerra a sessão atual. Uma partida LAN continua enquanto o menu está aberto.
 
@@ -46,7 +66,7 @@ Depois execute os comandos de compilação acima. O terminal UCRT64 encontra as 
 Compilação direta, sem Make:
 
 ```sh
-gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lm
+gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_render.c src/grapple_render.c src/game.c src/world.c src/zombies.c src/grapple.c -o a_casa.exe -lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt -lm
 ```
 
 ## Cooperativo em rede local
@@ -68,7 +88,7 @@ No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abr
 No Dev-C++, adicione `src/lan.c` ao projeto junto com os demais fontes e configure os parâmetros do linker em uma única linha:
 
 ```text
--lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lm
+-lfreeglut -lopengl32 -lglu32 -lws2_32 -liphlpapi -lwinhttp -lbcrypt -lm
 ```
 
 Depois de compilar pelo Dev-C++, use o PowerShell na pasta onde o executável foi gerado. Se ele se chama `A Casa.exe`, os comandos são:
@@ -196,7 +216,7 @@ Em **Configurações → Controles**, clique em uma ação e pressione uma letra
 
 Segure Shift enquanto se move para correr a 8 m/s. Para dar uma voadora, corra, pule e aperte E no ar. O impulso inicial vale 2,5 vezes o de um chute comum. A distância depende de obstáculos e de colisões. Portas e resgates próximos têm prioridade sobre o chute.
 
-No multiplayer, o chute derruba o aliado sem descontar vida. Durante a queda, use o mouse para girar a câmera em terceira pessoa. A recuperação começa após tocar o chão e leva cerca de 0,42 s. Ao terminar, a visão retorna à primeira pessoa. Jogadores em surto, agarrados ou já caídos ficam protegidos do chute. Todos os PCs devem instalar a mesma versão.
+Na horda cooperativa, o chute derruba o aliado sem descontar vida. Durante a queda, use o mouse para girar a câmera em terceira pessoa. A recuperação começa após tocar o chão e leva cerca de 0,42 s. Ao terminar, a visão retorna à primeira pessoa. Jogadores em surto, agarrados ou já caídos ficam protegidos do chute. Todos os PCs devem instalar a mesma versão.
 
 Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando restam até três inimigos na onda ou após 60 segundos de combate. O limite de três inclui os que ainda vão surgir. A preparação não conta para o tempo.
 
@@ -323,7 +343,7 @@ gcc -std=c11 -O2 -DFREEGLUT_STATIC -Isrc -I/c/caminho/para/freeglut/include \
     src/main.c src/lan.c src/zombie_render.c src/grapple_render.c \
     src/game.c src/world.c src/zombies.c src/grapple.c \
     /c/caminho/para/libfreeglut_static.a -mwindows -static -s \
-    -lopengl32 -lglu32 -lgdi32 -lwinmm -lws2_32 -liphlpapi -lm -o a_casa.exe
+    -lopengl32 -lglu32 -lgdi32 -lwinmm -lws2_32 -liphlpapi -lwinhttp -lbcrypt -lm -o a_casa.exe
 ```
 
 Com o NSIS instalado, gere o pacote pelo PowerShell na pasta do projeto. Substitua o caminho da licença pelo `COPYING` do FreeGLUT usado na compilação:

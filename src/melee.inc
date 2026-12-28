@@ -69,7 +69,14 @@ static void punch_hit(Enemies *e,World *w,Game *g,Combatant team[],int count) {
     throw_target(e,id,team,count,dx,dz,heavy?10:upper?5.2f:2.35f);
     z->balance=upper?.32f:.68f;
     if(upper) for(int k=0;k<3;k++) z->rag_points[k].previous[1]-=.038f;
-    if(id>=MAX_ZOMBIES) return;
+    if(id>=MAX_ZOMBIES) {
+        if(w->map==MAP_YARD) for(int j=0;j<count;j++) if(team[j].game->slot==id-MAX_ZOMBIES) {
+            int damage=upper?45:25;
+            *team[j].health=*team[j].health>damage?*team[j].health-damage:0;
+            e->feedback=.4f; e->last_headshot=0;
+        }
+        return;
+    }
     float dir[]={dx,0,dz};
     int head=upper || (heavy && g->pitch>=0);
     int part=head?0:1;

@@ -30,6 +30,8 @@ typedef struct {
 typedef struct {
     Game game;
     LanPlayer player;
+    int side,lane;
+    float shield,respawn;
     int active, drag_owner, reviver;
     float revive_progress;
 } LanMember;
@@ -65,6 +67,7 @@ typedef struct {
 } LanPrediction;
 
 typedef struct {
+    int versus,score[2],winner;
     uintptr_t listener;
     int role, connected, ready, connecting, slot;
     float elapsed;
@@ -79,6 +82,8 @@ typedef struct {
     char status[96];
 } Lan;
 
+#define VERSUS_LIMIT 15
+void versus_start(Lan *l,Game *host,World *w,Enemies *e);
 int lan_start(Lan *lan, int role, const char *ip, unsigned short port);
 void lan_close(Lan *lan);
 int lan_valid_ipv4(const char *text);

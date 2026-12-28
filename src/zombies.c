@@ -1455,9 +1455,9 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int 
         for(int i=0;i<count_players;i++) {
             Combatant *player=&players[i];
             const Game *target=player->game;
-            if(target==g || *player->health<=0 || !target->frenzy) continue;
+            if(target==g || *player->health<=0 || (!target->frenzy && w->map!=MAP_YARD)) continue;
             float lo[]={target->x-.3f,target->y-EYE_HEIGHT,target->z-.3f};
-            float hi[]={target->x+.3f,target->y+.28f,target->z+.3f};
+            float hi[]={target->x+.3f,(target->fallen?lo[1]+.65f:game_eye(target)+.28f),target->z+.3f};
             float hit=ray_box(o,d,lo,hi);
             if(hit<best) { best=hit; victim=player; }
         }
@@ -1477,14 +1477,16 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int 
         if(victim) {
             blood_hit(e,o,d,best,1);
             static const int damage[WEAPONS]={30,16,38,100};
-            *victim->health=*victim->health>damage[g->weapon]?*victim->health-damage[g->weapon]:0;
+            int head=w->map==MAP_YARD && !victim->game->fallen && o[1]+best*d[1]>=game_eye(victim->game)-.12f;
+            int hit=damage[g->weapon]*(head?2:1);
+            *victim->health=*victim->health>hit?*victim->health-hit:0;
             *victim->hurt=.45f;
             if(!*victim->health) {
                 grapple_release(e,victim->grab);
                 victim->game->frenzy=victim->game->taps=0;
                 victim->game->infection_clock=27;
             }
-            e->feedback=.6f; e->last_headshot=0; result=HIT_BODY;
+            e->feedback=.6f; e->last_headshot=head; result=head?HIT_HEAD:HIT_BODY;
             continue;
         }
         if(index<0) {
@@ -1581,6 +1583,11 @@ static void kick_contact(Enemies *e,Game *g,const World *w,int apply,Combatant t
         target=&e->zombies[MAX_ZOMBIES+friend->slot];
         *target=(Zombie){.state=Z_WALKING,.x=friend->x,.z=friend->z,
                          .yaw=90-friend->yaw,.elevation=friend->y-EYE_HEIGHT};
+        if(w->map==MAP_YARD) for(int j=0;j<count;j++) if(team[j].game==friend) {
+            int damage=g->flying_kick?65:30;
+            *team[j].health=*team[j].health>damage?*team[j].health-damage:0;
+            *team[j].hurt=.4f; e->feedback=.4f; e->last_headshot=0;
+        }
         friend->fallen=1;
         friend->kick_pending=friend->sprint=friend->running_jump=0;
         friend->slide=friend->crouch=friend->kick_left=friend->run_pose=friend->motion=friend->vy=0;

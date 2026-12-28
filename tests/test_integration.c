@@ -256,6 +256,12 @@ int main(int argc,char **argv) {
     melee_update(&enemies,&world,&game,NULL,0,LAN_TICK,0,1);
     assert(game.special==1); display(); assert(glGetError()==GL_NO_ERROR);
     world_hit(&world,9,1,0,9,0,0,.1f,9); display(); assert(glGetError()==GL_NO_ERROR);
+    go_home(); screen=MULTIPLAYER;
+    menu_click(width/2,height*435/600);
+    assert(lan.versus && world.map==MAP_YARD && screen==PLAY && lan.role==LAN_HOST);
+    key_down('z',0,0); assert(!enemies.spawning);
+    display(); assert(glGetError()==GL_NO_ERROR);
+    go_home(); assert(!lan.versus);
     glutDestroyWindow(window);
     puts("OK: botao, Z, headshot, reset, QTE/tecla E, pausa, bloqueios, 6 fases GL e derrota.");
     return 0;

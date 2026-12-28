@@ -19,7 +19,7 @@ typedef struct { int id; float dx,dy,dz; } BreakEvent;
 #define KICK_IMPACT .16f
 #define KICK_REACH 3.20f
 #define PI 3.14159265358979323846f
-typedef enum { MAP_HOME, MAP_CITY, MAP_FOREST, MAP_MANSION, MAP_BASE, MAP_COUNT } MapId;
+typedef enum { MAP_HOME, MAP_CITY, MAP_FOREST, MAP_MANSION, MAP_BASE, MAP_YARD, MAP_COUNT } MapId;
 enum { BOX_GROUND=1, BOX_UPPER, BOX_PLATFORM, BOX_STEP };
 typedef enum { TEX_NONE, TEX_BRICK, TEX_GRASS, TEX_WOOD, TEX_DIRT, TEX_ROOF } Material;
 typedef struct { float x,z; int water; } Supply;

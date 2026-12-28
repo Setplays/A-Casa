@@ -281,6 +281,36 @@ static void base(World *w) {
     for(int i=-3;i<=3;i++) box(w,0,.026f,i*8.f,.18f,.01f,3.1f,.72f,.67f,.37f,0);
 }
 
+/* Patio 07: corredores laterais, porticos e linhas de carga espelhadas. */
+static void yard(World *w) {
+    box(w,0,.006f,0,74,.012f,74,.29f,.32f,.34f,0);
+    w->boxes[0].material=TEX_DIRT;
+    for(int s=-1;s<=1;s+=2) {
+        float red=s>0?.87f:.12f,blue=s>0?.10f:.92f;
+        box(w,s*30,2.5f,0,.65f,5,44,.35f,.38f,.41f,1);
+        box(w,0,2.5f,s*22,60,5,.65f,.35f,.38f,.41f,1);
+        box(w,s*29.5f,2,0,.5f,4,16,red,.29f,blue,1);
+        for(int i=-1;i<=1;i+=2) {
+            box(w,s*19,1.55f,i*7,2.6f,3.1f,6,red,.3f,blue,1);
+            box(w,s*12,1.4f,i*12,9,2.8f,2.6f,.18f,.48f,.46f,1);
+            box(w,s*6,1.5f,i*5,7,3,2.6f,red,.3f,blue,1);
+            box(w,s*9,.68f,i*17,3,1.36f,2,.69f,.48f,.27f,1);
+            w->boxes[w->box_count-1].material=TEX_WOOD;
+            box(w,s*2,3.6f,i*13,.65f,7.2f,.65f,.97f,.6f,.08f,1);
+            box(w,s*19,1.55f,i*7,2.7f,3.16f,.16f,.92f,.86f,.67f,1);
+            box(w,s*23,.023f,i*11,11,.012f,.13f,red,.34f,blue,0);
+            for(int j=0;j<7;j++) box(w,s*(3+j*3),.022f,i*2,1.6f,.012f,.14f,.97f,.73f,.2f,0);
+        }
+        box(w,s*2,7.3f,0,.85f,.7f,28,.94f,.56f,.09f,0);
+        box(w,0,7.3f,s*13,4,.7f,.8f,.94f,.56f,.09f,0);
+        box(w,0,1.4f,s*17,2.8f,2.8f,5,.77f,.37f,.12f,1);
+        box(w,s*12,.65f,s*1.5f,2,1.3f,2,.67f,.47f,.29f,1);
+        w->boxes[w->box_count-1].material=TEX_WOOD;
+    }
+    box(w,0,1.05f,0,3,2.1f,3,.58f,.46f,.32f,1);
+    w->boxes[w->box_count-1].material=TEX_WOOD;
+}
+
 void world_load(World *w,MapId map) {
     if(map==MAP_HOME) { world_init(w); return; }
     *w=(World){.map=map};
@@ -290,6 +320,7 @@ void world_load(World *w,MapId map) {
     case MAP_FOREST: campaign_forest(w); break;
     case MAP_MANSION: mansion(w); break;
     case MAP_BASE: base(w); break;
+    case MAP_YARD: yard(w); break;
     default: world_init(w); return;
     }
     panels(w);
@@ -373,6 +404,7 @@ void world_hit(World *w,float x,float y,float z,float dx,float dy,float dz,float
            fabsf(x-h->x)<h->w/2+.36f && fabsf(z-h->z)<h->d/2+.36f) id=MAX_BOXES+MAX_HOUSES+i;
     }
     if(id<0) return;
+    if(w->map==MAP_YARD && id<MAX_BOXES && (fabsf(w->boxes[id].x)>29.8f || fabsf(w->boxes[id].z)>21.8f)) return;
     if(id>=MAX_BOXES && power+w->cracks[id]<4) {
         w->cracks[id]+=(unsigned char)power;
         return;
