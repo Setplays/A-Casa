@@ -100,7 +100,7 @@ MapId campaign_vote(Enemies *e,const unsigned choices[],unsigned mask,float dt) 
     if(c->phase!=ROUTE_VOTE) return MAP_HOME;
     int totals[2]={0};
     for(int option=0;option<2;option++) c->route_votes[option]&=mask;
-    for(int i=0;i<4;i++) if(mask&(1u<<i)) {
+    for(int i=0;i<PARTY_SIZE;i++) if(mask&(1u<<i)) {
         if(choices[i]==1 || choices[i]==2) {
             c->route_votes[0]&=~(1u<<i); c->route_votes[1]&=~(1u<<i);
             c->route_votes[choices[i]-1]|=1u<<i;

@@ -6,8 +6,10 @@
 #include <stdint.h>
 
 #define LAN_PORT 27840
-#define LAN_FRAME 49152
+#define LAN_FRAME 81920
 #define LAN_PLAYERS PARTY_SIZE
+#define TEAM_CAP (LAN_PLAYERS/2)
+enum { SIDE_PENDING, SIDE_BLUE, SIDE_RED, SIDE_WATCH };
 #define LAN_MOVE_HISTORY 42
 #define LAN_TICK (1.0f/120)
 #define LAN_REVIVE_SECONDS 3.0f
@@ -17,7 +19,7 @@ enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_
 
 typedef struct {
     float yaw, pitch, forward, side;
-    unsigned actions, interact, buy, equip, arrange;
+    unsigned actions, interact, buy, equip, arrange, choose;
     uint32_t move_id;
 } LanInput;
 
@@ -31,7 +33,7 @@ typedef struct {
     Game game;
     LanPlayer player;
     int side,lane;
-    float shield,respawn;
+    float shield,respawn,change_delay;
     int active, drag_owner, reviver;
     float revive_progress;
 } LanMember;
@@ -83,6 +85,9 @@ typedef struct {
 } Lan;
 
 #define VERSUS_LIMIT 15
+int side_count(const Lan *l,int side);
+int versus_live(const Lan *l);
+int playing_slot(const Lan *l,int i);
 void versus_start(Lan *l,Game *host,World *w,Enemies *e);
 int lan_start(Lan *lan, int role, const char *ip, unsigned short port);
 void lan_close(Lan *lan);

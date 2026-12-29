@@ -67,12 +67,12 @@ static void number(Wire *w,float *value) {
     }
 }
 
-enum { INPUT_SIGNATURE=0x41431101u, SNAPSHOT_SIGNATURE=0x41431102u, FULL_SIGNATURE=0x41431103u };
+enum { INPUT_SIGNATURE=0x41431201u, SNAPSHOT_SIGNATURE=0x41431202u, FULL_SIGNATURE=0x41431203u };
 
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
 static void wire_input(Wire *w,LanInput *i) {
-    F(i->yaw); F(i->pitch); F(i->forward); F(i->side); I(i->move_id); I(i->actions); I(i->interact); I(i->buy); I(i->equip); I(i->arrange);
+    F(i->yaw); F(i->pitch); F(i->forward); F(i->side); I(i->move_id); I(i->actions); I(i->interact); I(i->buy); I(i->equip); I(i->arrange); I(i->choose);
 }
 static void wire_game(Wire *w,Game *g) {
     F(g->x); F(g->y); F(g->z); F(g->yaw); F(g->pitch); F(g->bob); F(g->motion); F(g->vy); I(g->grounded);
@@ -145,8 +145,8 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e,
         I(m->active);
         if(m->active!=0 && m->active!=1) { w->valid=0; return; }
         if(!m->active) continue;
-        I(m->side); F(m->shield); F(m->respawn);
-        if(m->side<0 || m->side>2) { w->valid=0; return; }
+        I(m->side); F(m->shield); F(m->respawn); F(m->change_delay);
+        if(m->side<0 || m->side>SIDE_WATCH) { w->valid=0; return; }
         wire_game(w,&m->game);
         m->game.slot=j;
         I(m->player.health); I(m->player.last_headshot);
@@ -335,16 +335,31 @@ static void clear_rescue(LanMember *m) {
     m->revive_progress=0;
 }
 
-static void balance(Lan *l,Enemies *e);
+
 static void init_member(LanMember *m,int slot) {
     *m=(LanMember){.player={.health=100,.grab={.owner=-1}}};
     game_init(&m->game);
-    m->game.x=1.4f*slot;
+    m->game.x=1.4f*(slot%4);
+    m->game.z+=1.4f*(slot/4);
+}
+static void horde_spawn(Lan *l,const World *w,int slot) {
+    Game *g=&l->members[slot].game;
+    float z0=w->map==MAP_MANSION?10.5f:8.f;
+    for(int k=0;k<144;k++) {
+        int n=(slot+k)%144;
+        float x=n<16?(n%4)*1.4f:((n-16)%16-8)*1.2f;
+        float z=z0+(n<16?(n/4)*1.4f:((n-16)/16-3)*1.2f);
+        if(world_player_blocked(w,x,EYE_HEIGHT,z,PLAYER_RADIUS+.08f)) continue;
+        int taken=0;
+        for(int j=0;j<LAN_PLAYERS;j++) if(slot!=j && l->members[j].active &&
+            hypotf(l->members[j].game.x-x,l->members[j].game.z-z)<.88f) taken=1;
+        if(!taken) { g->x=x; g->z=z; return; }
+    }
 }
 
 static void close_peer(LanPeer *p) {
     if((Sock)p->socket!=BAD) sock_close((Sock)p->socket);
-    *p=(LanPeer){.socket=(uintptr_t)BAD};
+    memset(p,0,sizeof *p); p->socket=(uintptr_t)BAD;
 }
 
 static void drop_client(Lan *l,const char *status) {
@@ -370,7 +385,7 @@ static void session_status(Lan *l) {
 }
 
 int lan_start(Lan *l,int role,const char *ip,unsigned short port) {
-    *l=(Lan){.listener=(uintptr_t)BAD,.aim_yaw=-90};
+    memset(l,0,sizeof *l); l->listener=(uintptr_t)BAD; l->aim_yaw=-90;
     for(int i=0;i<LAN_PLAYERS;i++) l->peers[i].socket=(uintptr_t)BAD;
 #ifdef _WIN32
     WSADATA data;
@@ -466,6 +481,7 @@ static void apply_input(LanInput *dest,LanInput i) {
     unsigned route=i.actions&(LAN_ROUTE_A|LAN_ROUTE_B);
     if(route) dest->actions=(dest->actions&~(LAN_ROUTE_A|LAN_ROUTE_B))|route;
     if(i.buy && i.buy<=2*WEAPONS+TRAP_COUNT) dest->buy=i.buy;
+    if(i.choose>=SIDE_BLUE && i.choose<=SIDE_WATCH) dest->choose=i.choose;
     if(i.arrange && i.arrange<=WEAPONS*(WEAPONS+1)) dest->arrange=i.arrange;
     if(i.equip && i.equip<=WEAPONS) dest->equip=i.equip;
     dest->interact+=i.interact>QTE_MAX_TAPS?QTE_MAX_TAPS:i.interact;
@@ -535,7 +551,7 @@ void lan_view_zombies(const Lan *l,Zombie output[],const Zombie input[]) {
 }
 
 static int can_predict(const Lan *l,const Game *g,const Enemies *e) {
-    return !(l->versus && l->winner) && !g->fallen && g->special<2 && l->ready && e->health>0 && e->campaign.phase==ROUTE_PLAY && !grapple_busy(e) && !g->frenzy &&
+    return !(l->versus && (l->winner || !playing_slot(l,l->slot) || !versus_live(l))) && !g->fallen && g->special<2 && l->ready && e->health>0 && e->campaign.phase==ROUTE_PLAY && !grapple_busy(e) && !g->frenzy &&
            !infection_warning(g) && !l->members[l->slot].drag_owner;
 }
 
@@ -640,8 +656,8 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
         LanInput i={0}; wire_input(&w,&i);
         if(!w.valid || w.pos!=size) return PEER_INVALID;
         apply_input(&p->incoming,i);
+        if(!l->versus && !l->members[slot].active) horde_spawn(l,world,slot);
         l->members[slot].active=1;
-        if(l->versus && !l->members[slot].side) balance(l,e);
     } else if(l->role==LAN_GUEST && signature==SNAPSHOT_SIGNATURE) {
         int was_held=grapple_busy(e)||g->frenzy||infection_warning(g)||g->special>=2;
         int dead=e->health<=0, old_side=l->members[l->slot].side;
@@ -680,7 +696,7 @@ static void enqueue(Lan *l,LanPeer *p,int slot,World *world,Enemies *e) {
     else {
         wire_input(&w,&l->outgoing);
         l->prediction.jumped=0;
-        l->outgoing.actions=l->outgoing.interact=l->outgoing.buy=l->outgoing.equip=l->outgoing.arrange=0;
+        l->outgoing.actions=l->outgoing.interact=l->outgoing.buy=l->outgoing.equip=l->outgoing.arrange=l->outgoing.choose=0;
     }
     if(!w.valid) return;
     p->length=w.pos; p->sent=0;
@@ -755,7 +771,7 @@ void lan_poll(Lan *l,Game *g,World *world,Enemies *e,float dt) {
     predict_motion(l,g,world,e,dt);
     int result=poll_peer(l,0,g,world,e,dt);
     if(result==PEER_INVALID) drop_client(l,"LAN: dados invalidos ou versao diferente.");
-    else if(result==PEER_FULL) drop_client(l,"LAN: sala cheia (4 jogadores).");
+    else if(result==PEER_FULL) drop_client(l,"LAN: sala cheia (16 pessoas).");
     else if(result==PEER_OFFLINE) drop_client(l,"LAN: conexao encerrada.");
 }
 
@@ -1023,8 +1039,7 @@ static void change_route(Lan *l,World *w,Enemies *e,MapId map) {
     for(int i=0;i<LAN_PLAYERS;i++) {
         LanMember *m=&l->members[i];
         if(!m->active) continue;
-        m->game.x=(i-1.5f)*1.25f;
-        m->game.z=map==MAP_MANSION?10.5f:8.f;
+        horde_spawn(l,w,i);
         m->game.y=EYE_HEIGHT;
         m->game.slide=m->game.crouch=0;
         m->game.special=m->game.hooked=m->game.strike=0; m->game.punch=0;
@@ -1060,13 +1075,13 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
             l->peers[i].incoming=(LanInput){.yaw=-90};
         }
             l->match_epoch++;
+        for(int j=1;j<LAN_PLAYERS;j++) if(l->members[j].active) horde_spawn(l,world,j);
         if(waves) wave_start(e);
         return;
     }
 
     world->clock=fmodf(world->clock+dt,DAY_TIME);
     local->active=1; local->game=*host; local->player=player_state(e);
-    if(l->versus) balance(l,e);
     LanInput inputs[LAN_PLAYERS]={*input};
     Game *players[LAN_PLAYERS]={0}, *alive[LAN_PLAYERS]={0};
     unsigned choices[LAN_PLAYERS]={0};
@@ -1091,7 +1106,7 @@ void lan_host_step(Lan *l,Game *host,World *world,Enemies *e,const LanInput *inp
                 inputs[i].actions&=~(LAN_AUTO_FIRE|LAN_REVIVE|LAN_SPRINT|LAN_DUCK|LAN_ALT);
             }
             incoming->actions&=LAN_AUTO_FIRE|LAN_REVIVE|LAN_SPRINT|LAN_DUCK|LAN_ALT;
-            incoming->interact=incoming->buy=incoming->equip=incoming->arrange=0;
+            incoming->interact=incoming->buy=incoming->equip=incoming->arrange=incoming->choose=0;
         }
         if(inputs[i].actions&LAN_VOTE) votes|=1u<<i;
         if(inputs[i].actions&LAN_ROUTE_A) choices[i]=1;

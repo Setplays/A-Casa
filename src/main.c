@@ -23,7 +23,7 @@ static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
-typedef enum { PLAY, HOME, SETTINGS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, INVENTORY, ROUTE } Screen;
+typedef enum { PLAY, HOME, SETTINGS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, INVENTORY, TEAMS, ROUTE } Screen;
 static Screen settings_back=HOME;
 static Screen screen;
 static int fire_held;
@@ -418,14 +418,20 @@ static void text(float x,float y,const char *s) {
         glutBitmapCharacter(GLUT_BITMAP_8_BY_13,*s++);
     }
 }
+#include "spectator.inc"
 #include "loadout.inc"
 static void hud(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,width,0,height);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
+    if(watching()) {
+        watch_hud(); glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
+        glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
+        return;
+    }
     int unarmed=game.frenzy || infection_warning(&game);
     if(scoped()) optic();
-    else if(enemies.health<=0 || (lan.versus && (lan.winner || !lan.ready))) {
+    else if(enemies.health<=0 || (lan.versus && (lan.winner || !versus_live(&lan)))) {
         /* O painel central substitui a mira. */
     } else if(game.fallen) {
         glColor3f(1,.86f,.61f);
@@ -482,19 +488,19 @@ static void hud(void) {
         glColor3f(.94f,.95f,1);
         snprintf(line,sizeof line,"AZUL  %02d     META %02d     %02d  VERMELHO",lan.score[0],VERSUS_LIMIT,lan.score[1]);
         text(mid-146,height-31,line);
-        if(lan.winner || !lan.ready || enemies.health<=0) {
+        if(lan.winner || !versus_live(&lan) || enemies.health<=0) {
             rect(mid-205,height/2-39,410,79,.045f,.055f,.07f);
             glColor3f(1,.84f,.5f);
             if(lan.winner) snprintf(line,sizeof line,"%s  |  %s venceu",lan.winner==me->side?"VITORIA":"DERROTA",lan.winner==1?"Azul":"Vermelho");
-            else if(!lan.ready) snprintf(line,sizeof line,"PATIO 07  |  Aguardando adversario");
+            else if(!versus_live(&lan)) snprintf(line,sizeof line,"PATIO 07  |  Aguardando adversario");
             else snprintf(line,sizeof line,"Eliminado  |  Retorno em %d s",(int)ceilf(me->respawn));
             text(mid-4*(int)strlen(line),height/2+6,line);
             const char *hint=lan.winner?(lan.role==LAN_HOST?"[T] Nova partida":"Aguarde o anfitriao") :
-                !lan.ready?"Esc > Multiplayer para ver o IP e a porta":"O placar e da equipe";
+                !versus_live(&lan)?"Esc > Multiplayer para ver o IP e a porta":"O placar e da equipe";
             text(mid-4*(int)strlen(hint),height/2-19,hint);
         }
         snprintf(line,sizeof line,"VIDA %03d    PATIO 07   |   EQUIPE %s    %s",enemies.health,
-                 me->side==1?"AZUL":"VERMELHA",me->shield>0 && lan.ready?"PROTEGIDO":"");
+                 me->side==1?"AZUL":"VERMELHA",me->shield>0 && versus_live(&lan)?"PROTEGIDO":"");
     }
     glColor3f(.94f,.76f,.65f); text(18,54,line);
     rect(18,37,130,8,.24f,.12f,.13f);
@@ -843,6 +849,7 @@ static void draw_fallen_player(int slot,const float *color) {
     }
 }
 static void draw_teammate(int slot,const Game *view) {
+    if(lan.versus && !playing_slot(&lan,slot)) return;
     static const float colors[LAN_PLAYERS][3]={
         {.10f,.43f,.72f}, {.71f,.34f,.16f}, {.26f,.60f,.26f}, {.54f,.32f,.65f}
     };
@@ -851,7 +858,7 @@ static void draw_teammate(int slot,const Game *view) {
     const Game *g=local?view:&member->game;
     LanPose pose_net=local?(LanPose){g->x,g->y,g->z,g->yaw,g->bob,g->motion}:lan_view_member(&lan,slot);
     static const float teams[][3]={{.06f,.46f,1},{1,.11f,.08f}};
-    const float *color=lan.versus?teams[member->side==2]:colors[slot];
+    const float *color=lan.versus?teams[member->side==2]:colors[slot%4];
     if(g->fallen || enemies.zombies[MAX_ZOMBIES+slot].state==Z_DEAD) {
         if(casting || slot!=lan.slot || orbit_distance>.49f)
             draw_fallen_player(slot,color);
@@ -884,7 +891,7 @@ static void draw_teammate(int slot,const Game *view) {
         glPopMatrix();
         return;
     }
-    if(!casting && hypotf(view->x-pose_net.x,view->z-pose_net.z)<.45f) return;
+    if(!casting && !watching() && hypotf(view->x-pose_net.x,view->z-pose_net.z)<.45f) return;
     glPushMatrix();
     glTranslatef(pose_net.x,pose_net.y-EYE_HEIGHT,pose_net.z);
     glRotatef(90-pose_net.yaw,0,1,0);
@@ -968,7 +975,8 @@ static void display(void) {
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); glLoadIdentity();
     Game camera=lan_view_game(&lan,&game,&world);
     PlayerView view=grapple_view(&enemies,&camera);
-    if(game.fallen || death_camera()) view=orbit_view();
+    if(watching()) view=watch_view();
+    else if(game.fallen || death_camera()) view=orbit_view();
     else {
         orbit_active=0;
         view.roll+=sinf(camera.bob)*camera.run_pose*(camera.fists?2.35f:1.4f);
@@ -997,7 +1005,8 @@ static void display(void) {
     draw_player_blood(&enemies,&game);
     draw_bullet_blood(&view);
     if(world.map==MAP_HOME && !(world.roofs&1u)) draw_smoke();
-    if(screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP) {
+    if(watching() && screen==PLAY) hud();
+    else if(!watching() && (screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP)) {
         glPushAttrib(GL_LIGHTING_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
         float intensity=(.49f+.51f*day_factor)*(1-.18f*rainfall);
         GLfloat tint[]={intensity,intensity+.04f*(1-day_factor),intensity+.17f*(1-day_factor),1};
@@ -1089,7 +1098,7 @@ static void timer(int value) {
     }
     lan_poll(&lan,&game,&world,&enemies,dt);
     if(lan.role==LAN_GUEST && screen==MULTIPLAYER) {
-        if(lan.ready) { screen=PLAY; capture(1); }
+        if(lan.ready) { if(lan.versus) team_menu(); else { screen=PLAY; capture(1); } }
         else if(!lan.connected && !lan.connecting) {
             snprintf(menu_status,sizeof menu_status,"%s",lan.status);
             lan_close(&lan);
@@ -1115,6 +1124,7 @@ static void timer(int value) {
             if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { accumulator=0; break; }
         }
     } else accumulator=0;
+    confirm_side();
     if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==INVENTORY || screen==PAUSE || screen==SESSION || ((screen==SETTINGS || screen==CONTROLS) && settings_back==PAUSE))) {
         screen=ROUTE; capture(0);
     } else if(screen==ROUTE && enemies.campaign.phase==ROUTE_PLAY) {
@@ -1138,6 +1148,12 @@ static void press(int button) {
     if(screen!=PLAY) {
         if(screen==SHOP || screen==INVENTORY) { if(key) menu_key((unsigned char)key); }
         else if(button<RUN) menu_key((unsigned char)button);
+        return;
+    }
+    if(lan.versus && button=='m' && !key) { team_menu(); return; }
+    if(watching() && button!=27 && key!='t') {
+        if(button==SHOOT || button==RIGHT) cycle_view(button==SHOOT?1:-1);
+        if(button==' ') { follow=-1; watch_yaw=watch_pitch=0; }
         return;
     }
     if(!key) return;
@@ -1228,7 +1244,10 @@ static void special_up(int k,int x,int y) { (void)x;(void)y; special_event(k,0);
 static void mouse_move(int x,int y) {
     pointer_x=x; pointer_y=y;
     if(!locked || screen!=PLAY || (x==width/2 && y==height/2)) return;
-    if(game.fallen || death_camera()) {
+    if(watching()) {
+        watch_yaw=fmodf(watch_yaw+(x-width/2)*.0015f*sensitivity,360);
+        watch_pitch=clampf(watch_pitch+(height/2-y)*.0015f*sensitivity,-68,74);
+    } else if(game.fallen || death_camera()) {
         if(!orbit_active) { orbit_yaw=game.yaw; orbit_pitch=-18; orbit_active=1; }
         orbit_yaw=fmodf(orbit_yaw+(x-width/2)*(.0015f*sensitivity),360);
         orbit_pitch=clampf(orbit_pitch+(height/2-y)*(.0015f*sensitivity),-80,65);
@@ -1381,6 +1400,11 @@ static void adjust_sensitivity(int value) {
     save_sensitivity();
 }
 static void menu_key(unsigned char key) {
+    if(screen==TEAMS) {
+        if(key>='1' && key<='3') request_side(key-'0');
+        else if(key==27) { if(lan.members[lan.slot].side) resume_game(); else go_home(); }
+        return;
+    }
     if(screen==INVENTORY) {
         if(key==27 || key=='i') resume_game();
         else if(key>='1' && key<='4') move_weapon(key-'1');
@@ -1459,12 +1483,19 @@ static void menu_click(int px,int py) {
             else if(button_hit(x,y,487,202,153,46)) start_lan(LAN_HOST);
             else if(button_hit(x,y,320,142,320,46)) {
                 start_lan(LAN_HOST);
-                if(lan.role==LAN_HOST) versus_start(&lan,&game,&world,&enemies);
+                if(lan.role==LAN_HOST) { versus_start(&lan,&game,&world,&enemies); team_menu(); }
             }
         }
         break;
+    case TEAMS:
+        if(button_hit(x,y,235,277,236,125)) request_side(SIDE_BLUE);
+        else if(button_hit(x,y,489,277,236,125)) request_side(SIDE_RED);
+        else if(button_hit(x,y,235,211,490,46)) request_side(SIDE_WATCH);
+        else if(row_hit(x,y,108)) menu_key(27);
+        break;
     case PAUSE:
-        if(row_hit(x,y,325)) resume_game();
+        if(lan.versus && row_hit(x,y,99)) team_menu();
+        else if(row_hit(x,y,325)) resume_game();
         else if(row_hit(x,y,268) && lan.role) screen=SESSION;
         else if(row_hit(x,y,211)) go_home();
         else if(row_hit(x,y,154)) { settings_back=PAUSE; screen=SETTINGS; }
@@ -1547,6 +1578,34 @@ static void inventory_draw(void) {
     glColor3f(.85f,.82f,.68f);
     menu_center(111,"Esc para voltar ao jogo",GLUT_BITMAP_HELVETICA_12);
 }
+static void draw_teams(void) {
+    char line[96];
+    const LanMember *me=&lan.members[lan.slot];
+    glColor3f(.91f,.84f,.64f);
+    menu_center(465,"ESCOLHA SUA EQUIPE",GLUT_BITMAP_TIMES_ROMAN_24);
+    glColor3f(.72f,.8f,.75f);
+    menu_center(432,"PATIO 07     /     VERSUS     /     15 ABATES",GLUT_BITMAP_HELVETICA_12);
+    for(int s=1;s<=2;s++) {
+        int x=s==1?235:489, n=side_count(&lan,s);
+        int hover=button_hit(pointer_x*960.f/width,600-pointer_y*600.f/height,x,277,236,125);
+        rect(x,277,236,125,s==1?.06f:.29f,.115f,s==1?.26f:.09f);
+        rect(x,397,236,5,s==1?.13f:1,s==1?.55f:.22f,s==1?1:.15f);
+        glColor3f(1,.96f,.84f);
+        menu_text(x+17,358,s==1?"1    AZUL":"2    VERMELHO",GLUT_BITMAP_HELVETICA_18);
+        snprintf(line,sizeof line,"%d / %d   %s",n,TEAM_CAP,me->side==s?"SUA EQUIPE":n>=TEAM_CAP?"LOTADA":"");
+        menu_text(x+17,325,line,GLUT_BITMAP_HELVETICA_12);
+        if(hover) rect(x,277,236,3,.95f,.79f,.34f);
+        for(int j=0;j<TEAM_CAP;j++) rect(x+17+26*j,298,21,7,j<n?.97f:.34f,j<n?.89f:.33f,j<n?.72f:.32f);
+    }
+    snprintf(line,sizeof line,"3    Espectador     (%d)",side_count(&lan,SIDE_WATCH));
+    menu_button(235,211,490,line,1);
+    glColor3f(.93f,.79f,.46f);
+    if(requested_side) snprintf(line,sizeof line,"Aguardando o anfitriao...");
+    else if(me->change_delay>0) snprintf(line,sizeof line,"Troca liberada em %.0f s",ceilf(me->change_delay));
+    else snprintf(line,sizeof line,"Use 1, 2 ou 3. Durante a partida, pressione M para voltar aqui.");
+    menu_center(180,line,GLUT_BITMAP_HELVETICA_12);
+    menu_button(320,108,320,me->side?"Voltar":"Sair da sala",1);
+}
 static void menu_draw(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,960,0,600);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
@@ -1558,10 +1617,11 @@ static void menu_draw(void) {
     const char *title=screen==HOME?"A CASA":screen==CONTROLS?"CONTROLES":screen==SETTINGS?"CONFIGURACOES":
         screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":
         screen==ROUTE?(enemies.campaign.phase==ROUTE_FAILED?"EXPEDICAO ENCERRADA":"ESCOLHA O PROXIMO DESTINO"):"MULTIPLAYER";
-    if(screen!=INVENTORY) menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
-    if(screen==INVENTORY) inventory_draw();
+    if(screen!=INVENTORY && screen!=TEAMS) menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
+    if(screen==TEAMS) draw_teams();
+    else if(screen==INVENTORY) inventory_draw();
     else if(screen==HOME) {
-        menu_center(400,"v0.0.3",GLUT_BITMAP_HELVETICA_12);
+        menu_center(400,"v0.0.4",GLUT_BITMAP_HELVETICA_12);
 #ifdef _WIN32
         menu_center(113,update_label(),GLUT_BITMAP_HELVETICA_12);
 #endif
@@ -1649,7 +1709,8 @@ static void menu_draw(void) {
         if(lan.role) menu_button(320,268,320,"Multiplayer",1);
         menu_button(320,211,320,"Retornar a tela inicial",1);
         menu_button(320,154,320,"Configuracoes",1);
-        if(lan.role) {
+        if(lan.versus) menu_button(320,99,320,"Equipes e espectador",1);
+        else if(lan.role) {
             glColor3f(.86f,.77f,.52f);
             menu_center(125,"A partida na rede continua com o menu aberto.",GLUT_BITMAP_HELVETICA_12);
         }
@@ -1659,7 +1720,7 @@ static void menu_draw(void) {
         menu_center(406,lan.status,GLUT_BITMAP_HELVETICA_12);
         menu_center(380,line,GLUT_BITMAP_HELVETICA_18);
         if(lan.role==LAN_HOST) {
-            menu_center(353,host_address_count?"Compartilhe o IPv4 e a porta com ate tres convidados:":"IPv4 indisponivel. Consulte ipconfig no anfitriao.",GLUT_BITMAP_HELVETICA_12);
+            menu_center(353,host_address_count?"Compartilhe o IPv4 e a porta com ate 15 convidados:":"IPv4 indisponivel. Consulte ipconfig no anfitriao.",GLUT_BITMAP_HELVETICA_12);
             for(size_t i=0;i<host_address_count;i++)
                 menu_text(325+(i%2)*155,325-(i/2)*23,host_addresses[i],GLUT_BITMAP_HELVETICA_18);
             menu_center(199,"Na outra maquina: Multiplayer > IPv4, porta e Conectar.",GLUT_BITMAP_HELVETICA_12);
@@ -1736,6 +1797,7 @@ int main(int argc,char **argv) {
     load_sensitivity();
     screen=role==LAN_GUEST?MULTIPLAYER:
            (role||enemy_render_test||qte_preview||smoke_test?PLAY:HOME);
+    if(role==LAN_HOST && versus) team_menu();
     capture(screen==PLAY); last_ms=glutGet(GLUT_ELAPSED_TIME); glutTimerFunc(8,timer,0);
 #ifdef _WIN32
     if(screen==HOME) update_begin(U_CHECK);

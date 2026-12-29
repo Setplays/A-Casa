@@ -258,7 +258,14 @@ int main(int argc,char **argv) {
     world_hit(&world,9,1,0,9,0,0,.1f,9); display(); assert(glGetError()==GL_NO_ERROR);
     go_home(); screen=MULTIPLAYER;
     menu_click(width/2,height*435/600);
-    assert(lan.versus && world.map==MAP_YARD && screen==PLAY && lan.role==LAN_HOST);
+    assert(lan.versus && world.map==MAP_YARD && screen==TEAMS && lan.role==LAN_HOST);
+    display(); key_down('3',0,0); simulation_step(LAN_TICK); confirm_side();
+    assert(watching() && screen==PLAY); display();
+    lan.ready=1; lan.members[1].active=1; lan.peers[1].incoming.choose=SIDE_RED;
+    simulation_step(LAN_TICK); mouse_click(GLUT_LEFT_BUTTON,GLUT_DOWN,0,0);
+    assert(follow==1); display(); key_down('m',0,0); assert(screen==TEAMS);
+    menu_click(width*330/960,height*260/600); simulation_step(LAN_TICK); confirm_side();
+    assert(screen==PLAY && !watching() && versus_live(&lan));
     key_down('z',0,0); assert(!enemies.spawning);
     display(); assert(glGetError()==GL_NO_ERROR);
     lan.ready=1;

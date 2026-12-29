@@ -45,7 +45,7 @@ Section "A Casa"
     CreateDirectory "$SMPROGRAMS\A Casa"
     CreateShortCut "$SMPROGRAMS\A Casa\A Casa.lnk" "$INSTDIR\a_casa.exe"
     CreateShortCut "$DESKTOP\A Casa.lnk" "$INSTDIR\a_casa.exe"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\A Casa" "DisplayVersion" "0.0.3"
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\A Casa" "DisplayVersion" "0.0.4"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\A Casa" "DisplayName" "A Casa"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\A Casa" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\A Casa" "InstallLocation" "$INSTDIR"

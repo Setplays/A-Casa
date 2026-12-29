@@ -2,8 +2,8 @@
 #define ZOMBIES_H
 #include "game.h"
 #define MAX_ZOMBIES 32
-/* Os ultimos quatro slots so participam da fisica e da replicacao. */
-#define PARTY_SIZE 4
+/* Os ultimos PARTY_SIZE slots so participam da fisica e da replicacao. */
+#define PARTY_SIZE 16
 #define BODY_COUNT (MAX_ZOMBIES+PARTY_SIZE)
 #define MAX_LOOT 96
 #define WAVE_BREAK 60.f

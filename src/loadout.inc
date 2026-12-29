@@ -37,7 +37,7 @@ static void silhouette(int gun,float x,float y,float scale,float alpha) {
     glPopMatrix();
 }
 static int scoped(void) {
-    return screen==PLAY && locked && keys[RIGHT] && game.weapon==SNIPER && enemies.health>0 &&
+    return !watching() && screen==PLAY && locked && keys[RIGHT] && game.weapon==SNIPER && enemies.health>0 &&
            !game.fists && !game.fallen && !game.reloading && !game.frenzy && !infection_warning(&game)
            && !grapple_busy(&enemies) && !game.kick_left && !lan.winner;
 }

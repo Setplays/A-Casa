@@ -1,4 +1,4 @@
-# A Casa v0.0.3
+# A Casa v0.0.4
 
 [Baixar A_Casa_Setup.exe para Windows x64](https://github.com/Setplays/A-Casa/releases/latest/download/A_Casa_Setup.exe)
 
@@ -12,13 +12,15 @@ Com a AWP, segure o botão direito para usar a luneta de 4×. Solte para sair. E
 
 Na morte, a câmera acompanha o corpo articulado. Use o mouse para girar a visão. Impactos de tiros podem separar a cabeça ou os membros, inclusive após a morte. Os danos se acumulam até o resgate, a troca de mapa, o reinício ou o retorno do jogador no Versus. Acertos no corpo já eliminado não contam como novos abates. A reanimação na horda continua possível.
 
-Todos os jogadores precisam da v0.0.3. Os dados de inventário alteram o protocolo de rede.
+Todos os jogadores precisam da v0.0.4. A escolha de equipe e as 16 vagas mudaram o protocolo de rede.
 
 ## Versus no Pátio 07
 
 Em **Multiplayer**, o anfitrião escolhe **Criar Versus**. Os convidados informam o IPv4 e a porta TCP do anfitrião e clicam em **Conectar**. A porta padrão é 27840. O anfitrião pode conferir os dados em **Esc → Multiplayer**. Pelo terminal, use `a_casa.exe --versus` para hospedar ou `a_casa.exe --join IPV4` para entrar. Todos precisam instalar a mesma versão.
 
-- De dois a quatro jogadores, com equipes Azul e Vermelha distribuídas automaticamente. A primeira equipe a marcar 15 abates vence. O anfitrião reinicia com **T**.
+- Ao entrar, clique na opção desejada ou pressione **1** para Azul, **2** para Vermelho ou **3** para Espectador. Cada equipe aceita até oito jogadores. As 16 vagas incluem o anfitrião e os espectadores.
+- Use **M** ou **Esc → Equipes e espectador** para mudar de função. Há um intervalo de cinco segundos após entrar em uma equipe ou sair dela. Para assistir, use os botões esquerdo e direito do mouse para alternar entre jogadores vivos, mova o mouse para girar a câmera e pressione **Espaço** para ver o mapa.
+- A partida precisa de pelo menos um jogador de cada lado. A primeira equipe a marcar 15 abates vence. O anfitrião reinicia com **T**.
 - O pátio tem um corredor central sob o pórtico amarelo e duas rotas laterais. As caixas e os contêineres podem ser destruídos. As paredes externas delimitam o mapa.
 - As teclas **1–4** selecionam as quatro armas disponíveis desde o início. **F** equipa os punhos e **E** chuta. Tiros na cabeça causam dano dobrado. Não há dano entre aliados, zumbis ou resgate nesse modo.
 - O retorno leva três segundos. A proteção inicial dura dois segundos ou até o primeiro ataque. Para enfrentar zumbis com amigos, escolha **Criar horda**.
@@ -83,7 +85,7 @@ gcc -std=c11 -O2 -Wall -Wextra -Wpedantic -Isrc src/main.c src/lan.c src/zombie_
 
 ## Cooperativo em rede local
 
-O multiplayer LAN aceita quatro jogadores ao todo. Um hospeda e até três entram usando o IPv4 e a porta do anfitrião. Todos precisam usar a mesma versão. Como alternativa ao menu, abra um terminal na pasta do executável. No computador anfitrião, execute:
+O multiplayer LAN aceita 16 pessoas ao todo. Um hospeda e até 15 entram usando o IPv4 e a porta do anfitrião. Todos precisam usar a mesma versão. Como alternativa ao menu, abra um terminal na pasta do executável. No computador anfitrião, execute:
 
 ```sh
 ./a_casa.exe --host
@@ -95,7 +97,7 @@ No anfitrião, use `ipconfig` para localizar o endereço IPv4 do adaptador Wi-Fi
 ./a_casa.exe --join 192.168.1.23
 ```
 
-No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abra até quatro janelas e conecte os convidados a `127.0.0.1`.
+No Linux, troque `a_casa.exe` por `a_casa`. Para testar no mesmo computador, abra até 16 janelas e conecte os convidados a `127.0.0.1`.
 
 No Dev-C++, adicione `src/lan.c` ao projeto junto com os demais fontes e configure os parâmetros do linker em uma única linha:
 
@@ -156,7 +158,7 @@ Caminhe sobre o dinheiro para coletá-lo. Cada zumbi abatido tem 1% de chance de
 | M4A4 | $350 | $50 por 60 | Automática. Cada impacto vale dois. |
 | AWP | $600 | $150 por 8 | Elimina os demais zumbis com um tiro. O Musculoso exige três no peito ou dois na cabeça. Recarrega em 2,8 s entre disparos, enquanto houver reserva. |
 
-Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão em todos os PCs. O protocolo de quatro jogadores mudou em relação à edição anterior.
+Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o botão do mouse para manter o fogo da M4A4. O Musculoso e o Gosmento têm ataques que exigem a intervenção de um parceiro para o resgate. No solo, mantenha distância. Use a mesma versão em todos os PCs.
 
 ## Punhos, híbridos e destruição
 

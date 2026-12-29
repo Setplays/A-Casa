@@ -101,13 +101,9 @@ static void test_four_players(void) {
     keys.actions=LAN_RESET; tick(1); keys.actions=0;
     connect_extra(0); connect_extra(1);
     assert(guest.slot==1 && extra[0].slot==2 && extra[1].slot==3);
-    assert(strstr(host.status,"4/4") && strstr(extra[1].status,"4/4"));
-    for(int i=0;i<LAN_PLAYERS;i++)
+    assert(strstr(host.status,"4/16") && strstr(extra[1].status,"4/16"));
+    for(int i=0;i<4;i++)
         assert(extra[1].members[i].active && extra[1].members[i].player.health==100);
-    connect_extra(2);
-    assert(!extra[2].ready && strstr(extra[2].status,"sala cheia"));
-    lan_close(&extra[2]);
-
     extra[1].outgoing.side=1; tick(48);
     extra[1].outgoing.side=0; tick(15);
     assert(extra_game[1].x>5 && fabsf(guest.members[3].game.x-extra_game[1].x)<.05f);
@@ -173,9 +169,9 @@ static void test_four_players(void) {
     ea.wave=(Wave){.enabled=1,.number=2,.rest=50,.votes=8};
     lan_close(&extra[1]); tick(15);
     assert(!guest.members[3].active && !guest.members[2].drag_owner);
-    assert(ea.wave.players==3 && !ea.wave.votes && strstr(guest.status,"3/4"));
+    assert(ea.wave.players==3 && !ea.wave.votes && strstr(guest.status,"3/16"));
     connect_extra(1);
-    assert(extra[1].slot==3 && strstr(extra[1].status,"4/4") && !ea.wave.votes);
+    assert(extra[1].slot==3 && strstr(extra[1].status,"4/16") && !ea.wave.votes);
     assert(extra_enemies[1].health==100 && extra_game[1].wallet==0);
 
     /* O convidado tambem agarra o anfitriao, e sair solta a vitima. */
@@ -307,6 +303,53 @@ static void test_frenzy_damage(void) {
         assert(eb.impact_cursor>0);
     }
     assert(!b.frenzy && b.infected);
+}
+
+static void reject_overflow(void) {
+    connect_extra(14);
+    assert(!extra[14].ready && strstr(extra[14].status,"sala cheia"));
+    lan_close(&extra[14]);
+}
+
+static void test_capacity(void) {
+    keys=(LanInput){.yaw=-90};
+    game_init(&a); game_init(&b);
+    world_init(&wa); world_init(&wb);
+    enemies_init(&ea,1); enemies_init(&eb,2);
+    wave_start(&ea); ea.wave.rest=60; ea.wave.pending=0; ea.spawning=0;
+    assert(lan_start(&host,LAN_HOST,NULL,LAN_PORT+1));
+    assert(lan_start(&guest,LAN_GUEST,"127.0.0.1",LAN_PORT+1));
+    tick(40);
+    for(int i=0;i<14;i++) connect_extra(i);
+    assert(ea.wave.players==16 && extra[13].slot==15 && strstr(guest.status,"16/16"));
+    for(int i=0;i<16;i++) {
+        assert(extra[13].members[i].active);
+        for(int j=0;j<i;j++) {
+            Game *x=&host.members[i].game,*y=&host.members[j].game;
+            assert(hypotf(x->x-y->x,x->z-y->z)>.6f);
+        }
+    }
+    reject_overflow();
+    versus_start(&host,&a,&wa,&ea); tick(20);
+    keys.choose=SIDE_BLUE; guest.outgoing.choose=SIDE_RED;
+    for(int i=0;i<14;i++) extra[i].outgoing.choose=i==13?SIDE_WATCH:1+i%2;
+    tick(1); keys.choose=0; tick(30);
+    assert(side_count(&host,SIDE_BLUE)==8 && side_count(&host,SIDE_RED)==7);
+    assert(extra[13].members[15].side==SIDE_WATCH);
+    float z=host.members[15].game.z;
+    extra[13].outgoing.choose=SIDE_BLUE; extra[13].outgoing.forward=1;
+    extra[13].outgoing.actions=LAN_AUTO_FIRE; tick(30);
+    assert(!playing_slot(&host,15) && host.members[15].game.z==z);
+    extra[13].outgoing.forward=0; extra[13].outgoing.actions=0;
+    extra[13].outgoing.choose=SIDE_RED; tick(30);
+    assert(side_count(&guest,SIDE_RED)==8 && playing_slot(&host,15));
+    for(int i=0;i<16;i++) {
+        Game *g=&host.members[i].game;
+        assert(!world_blocked(&wa,g->x,g->z,.32f));
+    }
+    reject_overflow();
+    for(int i=0;i<14;i++) lan_close(&extra[i]);
+    lan_close(&guest); lan_close(&host);
 }
 
 int main(void) {
@@ -443,7 +486,7 @@ int main(void) {
     keys.actions=LAN_RESET; tick(1); keys.actions=0; tick(20);
     assert(!wb.damage_id && world_blocked(&wb,3,0,.12f));
     versus_start(&host,&a,&wa,&ea);
-    keys=(LanInput){0}; tick(255);
+    keys=(LanInput){.choose=SIDE_BLUE}; guest.outgoing.choose=SIDE_RED; tick(1); keys.choose=0; tick(268);
     assert(guest.versus && wb.map==MAP_YARD && !ea.wave.enabled && !ea.spawning);
     assert(guest.members[1].side==2 && guest.members[0].side==1);
     assert(a.weapon==RIFLE && b.weapon==RIFLE);
@@ -475,7 +518,7 @@ int main(void) {
     assert(guest.winner==1 && guest.score[0]==VERSUS_LIMIT);
     keys.actions=LAN_RESET; tick(1); keys.actions=0; tick(24);
     assert(guest.versus && !guest.winner && !guest.score[0] && wb.map==MAP_YARD);
-    connect_extra(0); connect_extra(1); tick(260);
+    connect_extra(0); connect_extra(1); extra[0].outgoing.choose=SIDE_BLUE; extra[1].outgoing.choose=SIDE_RED; tick(270);
     assert(guest.members[2].side==1 && guest.members[3].side==2);
     assert(extra[0].versus && extra[1].versus);
     a.x=-4; a.z=9;
@@ -485,7 +528,8 @@ int main(void) {
     assert(extra_enemies[0].health==100 && !extra_game[0].fallen && extra[1].score[0]==1);
     assert(eb.health==0 && guest.score[0]==1);
     lan_close(&extra[1]); tick(20); lan_close(&guest); tick(30);
-    assert(extra[0].members[2].side==2 && host.members[2].side==2);
+    assert(extra[0].members[2].side==1 && host.members[2].side==1 && !versus_live(&host));
     lan_close(&extra[0]); lan_close(&host);
-    puts("OK: TCP local, reconexao, movimento, tiro, recarga, portas, QTE, loja, votacao, surto/QTE, resgate simultaneo e sala de ate quatro jogadores e interpolacao sob atraso.");
+    test_capacity();
+    puts("OK: TCP local, horda e Versus com 16 pessoas, limite, equipes, espectador e combate.");
 }

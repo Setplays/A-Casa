@@ -1,3 +1,9 @@
+# Multiplayer v0.0.4 — 29/12/2026
+
+Os testes TCP locais conectaram 15 convidados a um anfitrião. Conferiram as 16 posições iniciais da horda e a recusa da 17ª conexão nos dois modos. No Versus, o espectador tentou entrar na equipe cheia, permaneceu fora do combate e depois ocupou a vaga restante na outra equipe, completando 8 contra 8.
+
+As suítes de lógica e integração passaram em Linux. Foram verificadas a seleção por teclado e por clique, a mudança de câmera e a volta à partida. A renderização com Mesa passou em modo normal e clássico. A verificação local do instalador comparou o executável extraído ao binário compilado para Windows x64. Não houve teste com 16 computadores físicos nem medição de latência pela internet.
+
 # Inventário e ragdoll v0.0.3 — 29/12/2026
 
 As sete suítes de lógica e os testes gráficos em Linux com Mesa passaram. A integração exercitou os atalhos de inventário e punhos, a troca de posições, a luneta e a migração de um arquivo antigo de controles. O teste foi repetido em modo clássico. Os testes de cinco quadros retornaram erro OpenGL zero.
