@@ -57,7 +57,7 @@ static void draw_wound_cell(int axis,int positive,float depth,float u0,float u1,
     if(level>=2) face_quad(axis,front,center_u,ru-hu*.13f,center_v-hv*.14f,center_v+hv*.2f,positive);
 }
 
-static void wounded_part(const Zombie *z,int piece,const ZombiePart *p,const float color[3]) {
+void wounded_part(const Zombie *z,int piece,const ZombiePart *p,const float color[3]) {
     unsigned char grid[6][8][8]={0};
     unsigned faces=0;
     for(unsigned i=0;i<z->wound_count;i++) {

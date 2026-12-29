@@ -60,6 +60,14 @@ int main(void) {
     g.duck=0; advance(&g,.5f);
     assert(g.crouch>.5f && game_eye(&g)<1.38f);
     g.x=3; advance(&g,.5f); assert(!g.crouch);
+    game_init(&g);
+    game_arrange(&g,&world,1+WEAPONS);
+    assert(g.fists && !g.belt[0]);
+    game_melee(&g,&world); assert(g.fists);
+    game_arrange(&g,&world,3); game_select(&g,&world,2);
+    assert(!g.fists && g.weapon==PISTOL && g.magazine==12);
+    game_arrange(&g,&world,1+SNIPER*(WEAPONS+1)+2);
+    assert(g.belt[2]==PISTOL+1);
     puts("OK: municao, cadencia, recarga parcial, portas, 4 interiores, jardim, limites, diagonal, pulo e coleta unica.");
     return 0;
 }

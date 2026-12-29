@@ -1409,21 +1409,59 @@ static unsigned wound_level(Zombie *z,int piece,unsigned mark,unsigned power) {
     return power;
 }
 
-static void hit_corpse(Enemies *e,const float origin[3],const float direction[3],
+static void lose_piece(Zombie *z,int piece,float dx,float dz,float speed) {
+    if(piece==1 || piece==2 || piece<0 || piece>=ZOMBIE_PARTS) return;
+    unsigned bits=1u<<piece;
+    if(piece==5 || piece==6) bits|=1u<<(piece+2);
+    bits&=~z->detached;
+    if(!bits) return;
+    Zombie pose=*z;
+    detach_parts(z,&pose,bits,dx,dz,speed);
+}
+
+/* O slot do jogador continua reservado ate o resgate ou o renascimento. */
+static void player_death(Enemies *e,Game *g,float dx,float dz,int piece,unsigned power) {
+    Zombie *body=&e->zombies[MAX_ZOMBIES+g->slot];
+    if(body->state==Z_DEAD) return;
+    if(!g->fallen || !body->ragdoll)
+        *body=(Zombie){.state=Z_WALKING,.x=g->x,.z=g->z,.yaw=90-g->yaw,
+                       .elevation=g->y-EYE_HEIGHT-.44f*g->crouch};
+    if(body->ragdoll!=1) knock_down(body,dx,dz,power?1.5f+power:1.1f);
+    body->state=Z_DEAD; body->age=body->balance=0; body->tethered=0;
+    body->tether_x=g->x; body->tether_z=g->z;
+    if(g->torn) {
+        lose_piece(body,5,-1,0,3); lose_piece(body,6,1,0,3);
+    }
+    if(piece>=0) {
+        wound_level(body,piece,4u*5+32u*4+256u*4,power);
+        body->part_damage[piece]=(unsigned char)power;
+        if(power>=3) lose_piece(body,piece,dx,dz,5);
+    }
+    g->fallen=0; g->kick_pending=0; g->strike=0;
+}
+static int hit_corpse(Enemies *e,const float origin[3],const float direction[3],
                        float limit,unsigned power) {
     Zombie *target=NULL;
     unsigned mark=0; int piece=0;
-    for(int i=0;i<MAX_ZOMBIES;i++) {
+    for(int i=0;i<BODY_COUNT;i++) {
         Zombie *z=&e->zombies[i];
-        if(z->state!=Z_DEAD || z->age>=4.5f) continue;
+        if(z->state!=Z_DEAD || (i<MAX_ZOMBIES && z->age>=4.5f)) continue;
         HitRegion region; unsigned location; int part;
         float t=zombie_ray_part(z,origin,direction,&region,&part,&location);
         if(t>=limit) continue;
         limit=t; target=z; mark=location; piece=part;
     }
-    if(!target) return;
+    if(!target) return 0;
     unsigned level=wound_level(target,piece,mark,power);
+    if(target>=e->zombies+MAX_ZOMBIES) {
+        unsigned damage=target->part_damage[piece]+power;
+        target->part_damage[piece]=(unsigned char)(damage>3?3:damage);
+        if(damage>=3) lose_piece(target,piece,direction[0],direction[2],2.8f+power);
+        for(int axis=0;axis<3;axis++)
+            target->rag_points[piece].previous[axis]-=direction[axis]*power*.014f;
+    }
     blood_hit(e,origin,direction,limit,level);
+    return 1;
 }
 
 HitRegion enemies_fire(Enemies *e,Game *g,World *w) {
@@ -1474,6 +1512,7 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int 
                 continue;
             }
         }
+        if(hit_corpse(e,o,d,best,power)) continue;
         if(victim) {
             blood_hit(e,o,d,best,1);
             static const int damage[WEAPONS]={30,16,38,100};
@@ -1482,6 +1521,12 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int 
             *victim->health=*victim->health>hit?*victim->health-hit:0;
             *victim->hurt=.45f;
             if(!*victim->health) {
+                Game *v=victim->game;
+                float h=o[1]+best*d[1]-(v->y-EYE_HEIGHT);
+                float yaw=v->yaw*PI/180;
+                float lateral=-(o[0]+best*d[0]-v->x)*sinf(yaw)+(o[2]+best*d[2]-v->z)*cosf(yaw);
+                int piece=head?0:h<.85f-.35f*v->crouch?3+(lateral>0):fabsf(lateral)>.22f?5+(lateral>0):1;
+                player_death(e,v,d[0],d[2],piece,g->weapon==SHOTGUN?3:power);
                 grapple_release(e,victim->grab);
                 victim->game->frenzy=victim->game->taps=0;
                 victim->game->infection_clock=27;
@@ -1490,7 +1535,6 @@ HitRegion enemies_fire_team(Enemies *e,Game *g,World *w,Combatant players[],int 
             continue;
         }
         if(index<0) {
-            hit_corpse(e,o,d,best,power);
             if(best<99) world_hit(w,o[0]+best*d[0],o[1]+best*d[1],o[2]+best*d[2],
                                   d[0]*power*3,d[1]*power*3,d[2]*power*3,.025f,power);
             continue;
@@ -1800,12 +1844,37 @@ void enemies_update_team(Enemies *e,World *w,Combatant players[],int count,float
     dt=clampf(dt,0,.02f);
     blood_tick(e,dt);
     world_debris(w,dt);
+    RagWorld rag_scenes[BODY_COUNT]={0};
+    for(int i=0;i<count;i++) {
+        Game *g=players[i].game;
+        Zombie *z=&e->zombies[MAX_ZOMBIES+g->slot];
+        if(*players[i].health>0) {
+            if(z->state==Z_DEAD) *z=(Zombie){0};
+            continue;
+        }
+        if(players[i].grab->state==GRAB_FALL) continue;
+        player_death(e,g,-cosf(g->yaw*PI/180),-sinf(g->yaw*PI/180),-1,0);
+        /* O arrasto desloca as partes ligadas sem impulsionar os fragmentos. */
+        for(int j=0;j<RAGDOLL_PARTS;j++) if(!rag_detached(z,j)) {
+            RagdollPoint *pt=&z->rag_points[j];
+            pt->pos[0]+=g->x-z->tether_x; pt->previous[0]+=g->x-z->tether_x;
+            pt->pos[2]+=g->z-z->tether_z; pt->previous[2]+=g->z-z->tether_z;
+        }
+        z->tether_x=g->x; z->tether_z=g->z;
+    }
+    for(int id=MAX_ZOMBIES;id<BODY_COUNT && dt>0;id++) {
+        Zombie *body=&e->zombies[id];
+        if(body->state!=Z_DEAD) continue;
+        body->age+=dt;
+        rag_near(&rag_scenes[id],w,body);
+        rag_tick(body,&rag_scenes[id],w,dt);
+    }
     Combatant *anchor=NULL;
     for(int i=0;i<count;i++) if(*players[i].health>0) {
         if(!anchor || (anchor->grab->state!=GRAB_NONE && players[i].grab->state==GRAB_NONE))
             anchor=&players[i];
     }
-    if(!anchor) return;
+    if(!anchor) { if(dt>0) rag_body_contacts(e,w,rag_scenes); return; }
     if(anchor->game->fallen || anchor->game->special>=2)
         for(int i=0;i<count;i++) if(*players[i].health>0 && !players[i].game->fallen && players[i].game->special<2) {
             anchor=&players[i]; break;
@@ -1835,10 +1904,9 @@ void enemies_update_team(Enemies *e,World *w,Combatant players[],int count,float
         p->x+=p->vx*dt; p->y+=p->vy*dt; p->z+=p->vz*dt;
         if(p->y<.025f) { p->y=.025f; p->vy=0; p->vx*=.9f; p->vz*=.9f; }
     }
-    RagWorld rag_scenes[BODY_COUNT]={0};
     for(int i=0;i<count;i++) {
         Game *p=players[i].game;
-        if(!p->fallen || dt<=0) continue;
+        if(!p->fallen || *players[i].health<=0 || dt<=0) continue;
         int id=MAX_ZOMBIES+p->slot;
         Zombie *body=&e->zombies[id];
         body->age+=dt;

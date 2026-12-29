@@ -1,3 +1,9 @@
+# Inventário e ragdoll v0.0.3 — 29/12/2026
+
+As sete suítes de lógica e os testes gráficos em Linux com Mesa passaram. A integração exercitou os atalhos de inventário e punhos, a troca de posições, a luneta e a migração de um arquivo antigo de controles. O teste foi repetido em modo clássico. Os testes de cinco quadros retornaram erro OpenGL zero.
+
+O teste TCP local conferiu inventários independentes, armazenamento na mochila, troca de slots, reanimação, corpo articulado, desmembramento após a morte sem novo ponto e limpeza do corpo ao renascer. Foram inspecionadas capturas da luneta, do inventário e do HUD no Pátio 07. Não houve partida entre computadores físicos separados.
+
 # Versus e atualização v0.0.2
 
 Testes locais em Linux com GCC, FreeGLUT e Mesa. A suíte TCP usa processos de rede no mesmo computador. Confere distribuição 2 contra 2, tiro através de aliado sem dano, contagem de pontos, retorno, proteção inicial, fim de jogo, reinício e reorganização após saídas. A integração gráfica abre a sala do Pátio 07 e verifica que a tecla de spawn de zumbis fica desativada no Versus.

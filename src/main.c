@@ -23,7 +23,7 @@ static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
-typedef enum { PLAY, HOME, SETTINGS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, ROUTE } Screen;
+typedef enum { PLAY, HOME, SETTINGS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, INVENTORY, ROUTE } Screen;
 static Screen settings_back=HOME;
 static Screen screen;
 static int fire_held;
@@ -33,11 +33,11 @@ static Binding bindings[]={
     {'w','w',"Frente"},{'s','s',"Tras"},{'a','a',"Esquerda"},{'d','d',"Direita"},
     {' ',' ',"Pular"},{RUN,RUN,"Correr"},{'e','e',"Chute / Usar / QTE"},
     {SHOOT,SHOOT,"Atirar"},{'r','r',"Recarregar"},{'g','g',"Arrastar"},
-    {'1','1',"Pistola"},{'2','2',"Escopeta"},{'3','3',"Rifle"},{'4','4',"Sniper"},
+    {'1','1',"Atalho 1"},{'2','2',"Atalho 2"},{'3','3',"Atalho 3"},{'4','4',"Atalho 4"},
     {'b','b',"Loja"},{'v','v',"Pular intervalo"},{'h','h',"Ajuda"},{'z','z',"Spawn"},
-    {'t','t',"Reiniciar"},{'j','j',"Chamine"},{'f','f',"Fumaca"},
-    {'5','5',"Punhos"},{RIGHT,RIGHT,"Poder hibrido"},
-    {'c','c',"Agachar / Deslizar"},{CTRL_KEY,CTRL_KEY,"Agachar (alternativo)"}
+    {'t','t',"Reiniciar"},{'j','j',"Chamine"},{'5','5',"Fumaca"},
+    {'f','f',"Punhos"},{RIGHT,RIGHT,"Mira / Poder hibrido"},
+    {'c','c',"Agachar / Deslizar"},{CTRL_KEY,CTRL_KEY,"Agachar (alternativo)"},{'i','i',"Inventario"}
 };
 #define BIND_COUNT ((int)(sizeof bindings/sizeof bindings[0]))
 static int listening=-1,shifts,controls;
@@ -418,12 +418,14 @@ static void text(float x,float y,const char *s) {
         glutBitmapCharacter(GLUT_BITMAP_8_BY_13,*s++);
     }
 }
+#include "loadout.inc"
 static void hud(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,width,0,height);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
     int unarmed=game.frenzy || infection_warning(&game);
-    if(lan.versus && (lan.winner || !lan.ready || enemies.health<=0)) {
+    if(scoped()) optic();
+    else if(enemies.health<=0 || (lan.versus && (lan.winner || !lan.ready))) {
         /* O painel central substitui a mira. */
     } else if(game.fallen) {
         glColor3f(1,.86f,.61f);
@@ -439,17 +441,21 @@ static void hud(void) {
     char line[160]; snprintf(line,sizeof line,"%s  |  MUNICAO %02d/%02d    RESERVA %03d    %s",
         weapons[game.weapon].name,game.magazine,weapons[game.weapon].capacity,game.reserve,
         game.reloading?"RECARREGANDO...":game.magazine==0?"[R] RECARREGAR":"");
-    if(game.fists) snprintf(line,sizeof line,"PUNHOS   |   %s   |   %s para voltar",!game.chain?"GUARDA":game.combo==3?"UPPERCUT":game.combo==2?"CRUZADO DIR":"CRUZADO ESQ",button_name('5'));
+    if(game.fists && game_next(&game,&world,-1)<0)
+        snprintf(line,sizeof line,"PUNHOS   |   [%s] Escolha um atalho no inventario",button_name('i'));
+    else if(game.fists) snprintf(line,sizeof line,"PUNHOS   |   %s   |   %s para voltar",!game.chain?"GUARDA":game.combo==3?"UPPERCUT":game.combo==2?"CRUZADO DIR":"CRUZADO ESQ",button_name('f'));
     if(game.hybrid) {
         const char *names[]={"","VIRAL","MUSCULOSO","GOSMENTO"};
         char ability[120];
-        if(game.hybrid==H_MUSCLE) snprintf(ability,sizeof ability,"MUSCULOSO  |  [%s] Punhos devastadores",button_name('5'));
-        else snprintf(ability,sizeof ability,"%s  |  [%s] Punhos  |  %s %s",names[game.hybrid],button_name('5'),
+        if(game.hybrid==H_MUSCLE) snprintf(ability,sizeof ability,"MUSCULOSO  |  [%s] Punhos devastadores",button_name('f'));
+        else snprintf(ability,sizeof ability,"%s  |  [%s] Punhos  |  %s %s",names[game.hybrid],button_name('f'),
             button_name(RIGHT),game.cooldown>0?"Recarregando":game.hybrid==H_VIRAL?"Saltar e dilacerar":"Segurar tentaculo");
         glColor3f(.75f,1,.34f); text(18,89,ability);
     }
     glColor3f(.94f,.78f,.62f); text(18,15,unarmed?"MAOS VAZIAS":line);
-    glColor3f(.9f,.9f,.8f); text(18,height-24,"A Casa");
+    if(enemies.health>0 && !unarmed) weapon_hud();
+    snprintf(line,sizeof line,"A Casa   |   [%s] Inventario",button_name('i'));
+    glColor3f(.9f,.9f,.8f); text(18,height-24,line);
     if(lan.role) text(18,height-105,lan.status);
     if(lan.role==LAN_GUEST && lan.ready && lan.snapshot_age>.16f) {
         glColor3f(1,.70f,.27f);
@@ -553,14 +559,14 @@ static void hud(void) {
     if(enemies.hurt>0) {
         rect(0,38,7,height-38,.65f,.05f,.04f); rect(width-7,38,7,height-38,.65f,.05f,.04f);
     }
-    if(help && !lan.versus) {
+    if(help && !lan.versus && !scoped()) {
         glColor3f(.92f,.92f,.82f);
         snprintf(line,sizeof line,"%s %s %s %s mover  |  %s correr  |  %s pular  |  %s atirar  |  [R] recarregar",
             button_name('w'),button_name('a'),button_name('s'),button_name('d'),
             button_name(RUN),button_name(' '),button_name(SHOOT));
         text(18,height-49,line);
         text(18,height-67,"[E] chutar / usar / escapar  |  Corra, pule e chute para dar uma voadora");
-        snprintf(line,sizeof line,"ESC pausa  |  [T] reiniciar  |  %s ajuda  |  %s punhos  |  %s ou %s agachar / deslizar",button_name('h'),button_name('5'),button_name('c'),button_name(CTRL_KEY));
+        snprintf(line,sizeof line,"ESC pausa  |  [T] reiniciar  |  %s ajuda  |  %s punhos  |  %s ou %s agachar / deslizar",button_name('h'),button_name('f'),button_name('c'),button_name(CTRL_KEY));
         text(18,height-85,line);
     }
     draw_grapple_overlay(&enemies,width,height,button_name('e'));
@@ -800,6 +806,9 @@ static PlayerView orbit_view(void) {
     return (PlayerView){origin[0]+distance*back[0],origin[1]+distance*back[1],
         origin[2]+distance*back[2],yaw,pitch,0};
 }
+static int death_camera(void) {
+    return enemies.health<=0 && enemies.zombies[MAX_ZOMBIES+lan.slot].state==Z_DEAD;
+}
 static void draw_fallen_player(int slot,const float *color) {
     Zombie body=player_body(slot);
     ZombiePart parts[10]; zombie_parts(&body,parts);
@@ -809,22 +818,25 @@ static void draw_fallen_player(int slot,const float *color) {
         float matrix[]={a[0][0],a[0][1],a[0][2],0,a[1][0],a[1][1],a[1][2],0,
                         a[2][0],a[2][1],a[2][2],0,p.x,p.y,p.z,1};
         glPushMatrix(); glMultMatrixf(matrix);
+        int piece=zombie_rag_piece(k);
+        if(body.detached&(1u<<piece)) cube(0,p.sy*.4f,0,p.sx*.98f,.085f,p.sz*.96f,.52f,.04f,.03f);
         if(k==0) {
-            cube(0,0,0,.36f,.36f,.36f,.78f,.61f,.42f);
+            p.sx=p.sy=p.sz=.36f;
+            wounded_part(&body,piece,&p,(float[]){.78f,.61f,.42f});
             if(lan.versus) cube(0,.16f,-.01f,.44f,.19f,.46f,color[0],color[1],color[2]);
-    else cube(0,.16f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
+            else cube(0,.16f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
             cube(0,.09f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
         } else if(k==1) {
-            cube(0,0,0,.62f,.65f,.35f,color[0],color[1],color[2]);
+            p.sx=.62f; p.sy=.65f; p.sz=.35f; wounded_part(&body,piece,&p,color);
             cube(0,.04f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
             cube(0,-.16f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
             for(int j=-1;j<=1;j++) cube(j*.16f,-.19f,.24f,.12f,.16f,.05f,.26f,.31f,.32f);
-        } else if(k==5 || k==6) cube(0,0,0,p.sx,p.sy,p.sz,.14f,.34f,.53f);
+        } else if(k==5 || k==6) wounded_part(&body,piece,&p,(float[]){.14f,.34f,.53f});
         else if(k==7 || k==8) {
-            cube(0,0,-.055f,.14f,.14f,.34f,.29f,.43f,.55f);
+            wounded_part(&body,piece,&p,(float[]){.29f,.43f,.55f});
             cube(0,0,.165f,.12f,.13f,.12f,.76f,.58f,.42f);
         } else {
-            cube(0,0,0,p.sx,p.sy,p.sz,.15f,.22f,.28f);
+            wounded_part(&body,piece,&p,(float[]){.15f,.22f,.28f});
             if(k>=9) cube(0,-.15f,.045f,.24f,.14f,.34f,.12f,.15f,.15f);
         }
         glPopMatrix();
@@ -840,8 +852,8 @@ static void draw_teammate(int slot,const Game *view) {
     LanPose pose_net=local?(LanPose){g->x,g->y,g->z,g->yaw,g->bob,g->motion}:lan_view_member(&lan,slot);
     static const float teams[][3]={{.06f,.46f,1},{1,.11f,.08f}};
     const float *color=lan.versus?teams[member->side==2]:colors[slot];
-    if(g->fallen) {
-        if(slot!=lan.slot || orbit_distance>.49f)
+    if(g->fallen || enemies.zombies[MAX_ZOMBIES+slot].state==Z_DEAD) {
+        if(casting || slot!=lan.slot || orbit_distance>.49f)
             draw_fallen_player(slot,color);
         return;
     }
@@ -949,11 +961,14 @@ static void draw_teammate(int slot,const Game *view) {
 }
 #include "lighting.inc"
 static void display(void) {
+    glMatrixMode(GL_PROJECTION); glLoadIdentity();
+    gluPerspective(scoped()?18.1:65,(double)width/height,.08,130);
+    glMatrixMode(GL_MODELVIEW);
     climate();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); glLoadIdentity();
     Game camera=lan_view_game(&lan,&game,&world);
     PlayerView view=grapple_view(&enemies,&camera);
-    if(game.fallen) view=orbit_view();
+    if(game.fallen || death_camera()) view=orbit_view();
     else {
         orbit_active=0;
         view.roll+=sinf(camera.bob)*camera.run_pose*(camera.fists?2.35f:1.4f);
@@ -988,11 +1003,11 @@ static void display(void) {
         GLfloat tint[]={intensity,intensity+.04f*(1-day_factor),intensity+.17f*(1-day_factor),1};
         glEnable(GL_LIGHTING); glEnable(GL_COLOR_MATERIAL);
         glLightModelfv(GL_LIGHT_MODEL_AMBIENT,tint);
-        if(!game.fallen && grapple_busy(&enemies)) draw_grapple_hands(&enemies,(float)width/height);
+        if(!game.fallen && !death_camera() && grapple_busy(&enemies)) draw_grapple_hands(&enemies,(float)width/height);
         else if(!game.fallen && enemies.health>0 && (game.frenzy || infection_warning(&game)))
             draw_infection_hands(&game,(float)width/height,lan_grabbed_player(&lan,lan.slot)>=0);
         else if(!game.fallen && enemies.health>0 && game.fists) draw_fists(&camera);
-        else if(!game.fallen && enemies.health>0) draw_first_person_weapon(&camera);
+        else if(!game.fallen && !scoped() && enemies.health>0) draw_first_person_weapon(&camera);
         glPopAttrib();
         hud();
     }
@@ -1083,18 +1098,30 @@ static void timer(int value) {
         snprintf(menu_status,sizeof menu_status,"%s",lan.status);
         lan_close(&lan); screen=MULTIPLAYER; capture(0);
     }
-    if(lan.role==LAN_HOST || (!lan.role && (locked || screen==SHOP || screen==ROUTE) && (enemies.health>0 || grapple_animating(&enemies) || (local_input.actions&LAN_RESET)) && !enemy_render_test && !qte_preview)) {
+    if(!lan.role && screen==PLAY && enemies.health<=0 && !grapple_animating(&enemies)) {
+        Zombie *body=&enemies.zombies[MAX_ZOMBIES];
+        if(body->state!=Z_DEAD || body->age<5) {
+            accumulator+=dt;
+            while(accumulator>=LAN_TICK) {
+                enemies_update(&enemies,&world,&game,LAN_TICK);
+                accumulator-=LAN_TICK;
+            }
+        }
+    } else if(lan.role==LAN_HOST || (!lan.role && (locked || screen==SHOP || screen==ROUTE) && (enemies.health>0 || grapple_animating(&enemies) || (local_input.actions&LAN_RESET)) && !enemy_render_test && !qte_preview)) {
         accumulator+=dt;
         while(accumulator>=LAN_TICK) {
             float step=LAN_TICK;
             simulation_step(step); accumulator-=step;
-            if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { capture(0); accumulator=0; break; }
+            if(!lan.role && enemies.health<=0 && !grapple_animating(&enemies)) { accumulator=0; break; }
         }
     } else accumulator=0;
-    if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==PAUSE || screen==SESSION || ((screen==SETTINGS || screen==CONTROLS) && settings_back==PAUSE))) {
+    if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==INVENTORY || screen==PAUSE || screen==SESSION || ((screen==SETTINGS || screen==CONTROLS) && settings_back==PAUSE))) {
         screen=ROUTE; capture(0);
     } else if(screen==ROUTE && enemies.campaign.phase==ROUTE_PLAY) {
         screen=PLAY; capture(enemies.health>0);
+    }
+    if(screen==INVENTORY && (enemies.health<=0 || game.fallen || grapple_busy(&enemies) || lan.winner)) {
+        screen=PLAY; capture(1);
     }
     if(screen==SHOP && enemies.wave.rest<=0) { screen=PLAY; capture(enemies.health>0); }
     glutPostRedisplay(); glutTimerFunc(8,timer,0);
@@ -1109,12 +1136,15 @@ static void press(int button) {
     if(screen==CONTROLS && listening>=0) { rebind(button); return; }
     int key=button==27?27:action_for(button);
     if(screen!=PLAY) {
-        if(screen==SHOP) { if(key) menu_key((unsigned char)key); }
+        if(screen==SHOP || screen==INVENTORY) { if(key) menu_key((unsigned char)key); }
         else if(button<RUN) menu_key((unsigned char)button);
         return;
     }
     if(!key) return;
     if(key==SHOOT) { if(locked && enemies.health>0) fire_press(); return; }
+    if(key=='i' && locked && enemies.health>0 && !grapple_busy(&enemies) && !game.fallen && !lan.winner) {
+        picked=game.weapon; screen=INVENTORY; capture(0); return;
+    }
     if(key=='b' && enemies.wave.rest>0 && enemies.health>0) { screen=SHOP; capture(0); return; }
     if(key=='v' && enemies.wave.rest>0) {
         (lan.role==LAN_GUEST?&lan.outgoing:&local_input)->actions|=LAN_VOTE;
@@ -1138,22 +1168,23 @@ static void press(int button) {
         if(key=='e' && i->interact<QTE_TAPS) i->interact++;
         if(key>='1' && key<='4') i->equip=(unsigned)(key-'0');
         if(key==RIGHT) i->actions|=LAN_ALT_PRESS;
-        if(key=='5') i->actions|=LAN_FISTS;
+        if(key=='f') i->actions|=LAN_FISTS;
         if(key=='r') i->actions|=LAN_RELOAD;
         if(key=='g' && lan.role) i->actions|=LAN_DRAG;
         if(key==' ') i->actions|=LAN_JUMP;
         if(lan.role!=LAN_GUEST && !grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
             if(key=='j') game.chimney=0;
-            if(key=='f') puff();
+            if(key=='5') puff();
         }
         return;
     }
-    if(key=='5') game.fists=!game.fists;
+    if(key=='f') game_melee(&game,&world);
+    if(key>='1' && key<='4') game_select(&game,&world,key-'1');
     if(grapple_busy(&enemies)) { if(key=='e') grapple_input(&enemies,1); return; }
     if(key=='r') game_reload(&game);
     if(key=='e') enemies_interact(&enemies,&game,&world);
     if(key=='j') game.chimney=0;
-    if(key=='f') puff();
+    if(key=='5') puff();
 }
 static void release_button(int button) {
     int key=action_for(button);
@@ -1197,13 +1228,13 @@ static void special_up(int k,int x,int y) { (void)x;(void)y; special_event(k,0);
 static void mouse_move(int x,int y) {
     pointer_x=x; pointer_y=y;
     if(!locked || screen!=PLAY || (x==width/2 && y==height/2)) return;
-    if(game.fallen) {
+    if(game.fallen || death_camera()) {
         if(!orbit_active) { orbit_yaw=game.yaw; orbit_pitch=-18; orbit_active=1; }
         orbit_yaw=fmodf(orbit_yaw+(x-width/2)*(.0015f*sensitivity),360);
         orbit_pitch=clampf(orbit_pitch+(height/2-y)*(.0015f*sensitivity),-80,65);
     } else if(game.special<2 && !grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
-        game.yaw=fmodf(game.yaw+(x-width/2)*(.0015f*sensitivity),360);
-        game.pitch=clampf(game.pitch+(height/2-y)*(.0015f*sensitivity),-85,85);
+        game.yaw=fmodf(game.yaw+(x-width/2)*(.0015f*sensitivity)*(scoped()?.25f:1),360);
+        game.pitch=clampf(game.pitch+(height/2-y)*(.0015f*sensitivity)*(scoped()?.25f:1),-85,85);
         if(lan.role==LAN_GUEST) { lan.aim_yaw=game.yaw; lan.aim_pitch=game.pitch; }
     }
     glutWarpPointer(width/2,height/2);
@@ -1273,7 +1304,10 @@ static void load_sensitivity(void) {
     int codes[BIND_COUNT],valid=1;
     for(int i=0;i<BIND_COUNT;i++) {
         if(fscanf(f,"%d",&codes[i])!=1) {
-            if(i!=21 && i!=23) valid=0;
+            if(i>=21 && codes[20]=='f' && (i==21 || codes[21]=='5')) {
+                codes[20]='5'; if(i>21) codes[21]='f';
+            }
+            if(i!=21 && i!=23 && i!=25) valid=0;
             else if(codes[19]=='c') {
                 int taken=0;
                 for(int j=0;j<i;j++) if(codes[j]=='j') taken=1;
@@ -1347,6 +1381,11 @@ static void adjust_sensitivity(int value) {
     save_sensitivity();
 }
 static void menu_key(unsigned char key) {
+    if(screen==INVENTORY) {
+        if(key==27 || key=='i') resume_game();
+        else if(key>='1' && key<='4') move_weapon(key-'1');
+        return;
+    }
     if(screen==ROUTE) {
         LanInput *input=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
         if(enemies.campaign.phase==ROUTE_VOTE && (key=='1'||key=='2')) {
@@ -1439,6 +1478,14 @@ static void menu_click(int px,int py) {
         else if(row_hit(x,y,149)) menu_key('t');
         else if(row_hit(x,y,95)) go_home();
         break;
+    case INVENTORY:
+        for(int j=0;j<WEAPONS;j++) {
+            if((game.owned&(1<<j)) && button_hit(x,y,235,376-53*j,490,47)) picked=j;
+            if(button_hit(x,y,235+81*j,148,76,46)) move_weapon(j);
+        }
+        if(button_hit(x,y,559,148,166,46)) move_weapon(WEAPONS);
+        if(button_hit(x,y,235,90,490,45)) resume_game();
+        break;
     case SHOP: {
         if(row_hit(x,y,110)) { resume_game(); break; }
         LanInput *i=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
@@ -1472,6 +1519,34 @@ static void menu_button(float x,float y,float w,const char *label,int active) {
     glColor3f(active?.92f:.53f,active?.87f:.55f,active?.66f:.48f);
     menu_text(x+15,y+17,label,GLUT_BITMAP_HELVETICA_18);
 }
+static void inventory_draw(void) {
+    glColor3f(.93f,.86f,.65f); menu_center(468,"INVENTARIO",GLUT_BITMAP_TIMES_ROMAN_24);
+    glColor3f(.72f,.78f,.71f);
+    menu_center(441,"Escolha uma arma e clique no destino. Atalhos ocupados trocam de lugar.",GLUT_BITMAP_HELVETICA_12);
+    for(int j=0;j<WEAPONS;j++) {
+        int owned=game.owned&(1<<j), at=game_slot(&game,j);
+        int y=376-53*j, selected=j==picked;
+        rect(235,y,490,47,selected?.23f:.10f,selected?.24f:.14f,selected?.14f:.12f);
+        if(selected) rect(235,y,4,47,.96f,.71f,.29f);
+        silhouette(j,250,y+8,.96f,owned?1:.24f);
+        glColor3f(owned?.93f:.42f,owned?.90f:.49f,owned?.78f:.43f);
+        menu_text(367,y+17,weapons[j].name,GLUT_BITMAP_HELVETICA_18);
+        char label[80];
+        if(!owned) snprintf(label,sizeof label,"Nao adquirida");
+        else if(!world_weapon_allowed(&world,j)) snprintf(label,sizeof label,"Restrita neste mapa");
+        else if(at<0) snprintf(label,sizeof label,"Na mochila");
+        else snprintf(label,sizeof label,"Atalho %s%s",button_name('1'+at),(!game.fists && game.weapon==j)?"   /   Em uso":"");
+        menu_text(505,y+19,label,GLUT_BITMAP_HELVETICA_12);
+    }
+    for(int j=0;j<WEAPONS;j++) {
+        float x=235+j*81;
+        menu_button(x,148,76,button_name('1'+j),1);
+        if(game.belt[j]) silhouette(game.belt[j]-1,x+29,164,.42f,.92f);
+    }
+    menu_button(559,148,166,"Mochila",1);
+    glColor3f(.85f,.82f,.68f);
+    menu_center(111,"Esc para voltar ao jogo",GLUT_BITMAP_HELVETICA_12);
+}
 static void menu_draw(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,960,0,600);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
@@ -1483,9 +1558,10 @@ static void menu_draw(void) {
     const char *title=screen==HOME?"A CASA":screen==CONTROLS?"CONTROLES":screen==SETTINGS?"CONFIGURACOES":
         screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":
         screen==ROUTE?(enemies.campaign.phase==ROUTE_FAILED?"EXPEDICAO ENCERRADA":"ESCOLHA O PROXIMO DESTINO"):"MULTIPLAYER";
-    menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
-    if(screen==HOME) {
-        menu_center(400,"v0.0.2",GLUT_BITMAP_HELVETICA_12);
+    if(screen!=INVENTORY) menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
+    if(screen==INVENTORY) inventory_draw();
+    else if(screen==HOME) {
+        menu_center(400,"v0.0.3",GLUT_BITMAP_HELVETICA_12);
 #ifdef _WIN32
         menu_center(113,update_label(),GLUT_BITMAP_HELVETICA_12);
 #endif

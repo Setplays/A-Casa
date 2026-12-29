@@ -17,7 +17,7 @@ enum { LAN_JUMP=1, LAN_FIRE=2, LAN_RELOAD=4, LAN_RESET=8, LAN_VOTE=16, LAN_AUTO_
 
 typedef struct {
     float yaw, pitch, forward, side;
-    unsigned actions, interact, buy, equip;
+    unsigned actions, interact, buy, equip, arrange;
     uint32_t move_id;
 } LanInput;
 

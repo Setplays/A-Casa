@@ -1,6 +1,18 @@
-# A Casa v0.0.2
+# A Casa v0.0.3
 
 [Baixar A_Casa_Setup.exe para Windows x64](https://github.com/Setplays/A-Casa/releases/latest/download/A_Casa_Setup.exe)
+
+## Inventário, mira e corpos
+
+Abra o inventário com **I**. Clique na arma e no destino ou use uma tecla de **1 a 4**. Se ambas as armas estiverem nos atalhos, elas trocam de lugar. Se a arma vier da mochila, a anterior vai para a mochila. Clique em **Mochila** para guardar sem perder munição. Pressione **I** ou **Esc** para fechar. Se todos os atalhos estiverem vazios, devolva uma arma a um deles e selecione-a. A organização vale para a partida e continua após renascer no Versus. A partida em rede continua enquanto o painel está aberto.
+
+O HUD mostra a arma equipada. A silhueta translúcida abaixo indica a próxima arma permitida na ordem dos atalhos, voltando ao primeiro depois do quarto. Com os punhos equipados, mostra a arma para a qual **F** retorna. Os controles padrão de punhos e fumaça mudaram para **F** e **5**, respectivamente. Confira suas teclas em **Configurações → Controles** se já usava atalhos personalizados.
+
+Com a AWP, segure o botão direito para usar a luneta de 4×. Solte para sair. Enquanto mira, a sensibilidade cai para um quarto do valor configurado. A recarga interrompe a mira.
+
+Na morte, a câmera acompanha o corpo articulado. Use o mouse para girar a visão. Impactos de tiros podem separar a cabeça ou os membros, inclusive após a morte. Os danos se acumulam até o resgate, a troca de mapa, o reinício ou o retorno do jogador no Versus. Acertos no corpo já eliminado não contam como novos abates. A reanimação na horda continua possível.
+
+Todos os jogadores precisam da v0.0.3. Os dados de inventário alteram o protocolo de rede.
 
 ## Versus no Pátio 07
 
@@ -8,16 +20,16 @@ Em **Multiplayer**, o anfitrião escolhe **Criar Versus**. Os convidados informa
 
 - De dois a quatro jogadores, com equipes Azul e Vermelha distribuídas automaticamente. A primeira equipe a marcar 15 abates vence. O anfitrião reinicia com **T**.
 - O pátio tem um corredor central sob o pórtico amarelo e duas rotas laterais. As caixas e os contêineres podem ser destruídos. As paredes externas delimitam o mapa.
-- As teclas **1–4** selecionam as quatro armas disponíveis desde o início. **5** equipa os punhos e **E** chuta. Tiros na cabeça causam dano dobrado. Não há dano entre aliados, zumbis ou resgate nesse modo.
+- As teclas **1–4** selecionam as quatro armas disponíveis desde o início. **F** equipa os punhos e **E** chuta. Tiros na cabeça causam dano dobrado. Não há dano entre aliados, zumbis ou resgate nesse modo.
 - O retorno leva três segundos. A proteção inicial dura dois segundos ou até o primeiro ataque. Para enfrentar zumbis com amigos, escolha **Criar horda**.
 
 ## Atualização pelo GitHub
 
-A **v0.0.1** exige instalação manual da v0.0.2. A partir desta versão, abrir o jogo normalmente no Windows inicia uma consulta em segundo plano à última versão estável de Setplays/A-Casa. O menu principal exibe a situação da consulta. Se houver versão superior, o jogo pede autorização, baixa o instalador por HTTPS e confere seu SHA-256 com o valor publicado pelo GitHub. Só depois abre o assistente e fecha o jogo. Conclua a instalação no mesmo diretório. O arquivo `%APPDATA%\A_Casa.ini` mantém os controles e a sensibilidade.
+Se você ainda usa a v0.0.1, instale a versão atual manualmente. Desde a v0.0.2, abrir o jogo normalmente no Windows inicia uma consulta em segundo plano à última versão estável de Setplays/A-Casa. O menu principal exibe a situação da consulta. Se houver versão superior, o jogo pede autorização, baixa o instalador por HTTPS e confere seu SHA-256 com o valor publicado pelo GitHub. Só depois abre o assistente e fecha o jogo. Conclua a instalação no mesmo diretório. O arquivo `%APPDATA%\A_Casa.ini` mantém os controles e a sensibilidade.
 
 A consulta é opcional para jogar. Recusar o download ou estar offline mantém a versão instalada. A verificação volta a ocorrer ao abrir o jogo. Os modos iniciados diretamente pela linha de comando não interrompem a partida para consultar atualizações.
 
-Para publicar, use tags numéricas como `v0.0.3`, ajuste GAME_VERSION em src/update.h, a versão do menu e DisplayVersion no instalador. Anexe `A_Casa_Setup.exe` com esse nome na publicação original. O diagnóstico `a_casa.exe --verify-release` baixa a última versão em memória e valida o resumo sem executar o instalador. Códigos de saída 0 indicam sucesso, 2 falha na consulta e 3 falha no download ou no resumo.
+Para publicar, use tags numéricas como `v0.0.4`, ajuste GAME_VERSION em src/update.h, a versão do menu e DisplayVersion no instalador. Anexe `A_Casa_Setup.exe` com esse nome na publicação original. O diagnóstico `a_casa.exe --verify-release` baixa a última versão em memória e valida o resumo sem executar o instalador. Códigos de saída 0 indicam sucesso, 2 falha na consulta e 3 falha no download ou no resumo.
 
 
 Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens usam geometria simples. As texturas são geradas pelo jogo, sem arquivos externos.
@@ -30,7 +42,7 @@ Os shaders GLSL 1.20 usam um mapa de sombras de 2048 × 2048, iluminação do so
 
 Use OpenGL de compatibilidade com suporte a framebuffer, textura de profundidade e shaders. Em máquinas sem esses recursos, o jogo tenta usar a iluminação simplificada com variação de cor, chuva e neblina, sem sombras dinâmicas. Para forçar esse modo, defina a variável de ambiente A_CASA_CLASSICO=1 antes de iniciar o jogo.
 
-Equipe os punhos com **5** e segure **Shift** enquanto se move para ver o balanço alternado dos braços. Quando ganhar velocidade no chão, pressione **C** ou **Ctrl** para deslizar na direção atual. O impulso perde força por até 0,74 segundo. Segure para continuar agachado ou solte para levantar quando houver espaço. Os dois comandos podem ser remapeados. A chaminé passou para **J** no padrão. Se houver conflito com um controle personalizado, confira as atribuições em Configurações.
+Equipe os punhos com **F** e segure **Shift** enquanto se move para ver o balanço alternado dos braços. Quando ganhar velocidade no chão, pressione **C** ou **Ctrl** para deslizar na direção atual. O impulso perde força por até 0,74 segundo. Segure para continuar agachado ou solte para levantar quando houver espaço. Os dois comandos podem ser remapeados. A chaminé passou para **J** no padrão. Se houver conflito com um controle personalizado, confira as atribuições em Configurações.
 
 ## Instalar e jogar no Windows
 
@@ -148,7 +160,7 @@ Use **1–4** para equipar uma arma comprada, **R** para recarregar e segure o b
 
 ## Punhos, híbridos e destruição
 
-Use **5** para trocar entre a arma e os punhos. **1 a 4** também selecionam armas já compradas. Configure os botões em Configurações → Controles. Segure o botão esquerdo para encadear cruzado de esquerda, cruzado de direita e uppercut. Aproxime-se para acompanhar o recuo do alvo. Após uma pausa, a sequência volta ao primeiro cruzado. Durante a reação, o corpo tenta apoiar os pés e recuperar a postura antes de cair. Os socos em aliados não tiram vida.
+Use **F** para trocar entre a arma e os punhos. **1 a 4** também selecionam armas já compradas. Configure os botões em Configurações → Controles. Segure o botão esquerdo para encadear cruzado de esquerda, cruzado de direita e uppercut. Aproxime-se para acompanhar o recuo do alvo. Após uma pausa, a sequência volta ao primeiro cruzado. Durante a reação, o corpo tenta apoiar os pés e recuperar a postura antes de cair. Os socos em aliados não tiram vida.
 
 Cada mordida do Infeccioso em um jogador humano tem 30% de chance de gerar um híbrido. Cada tipo tem 10% de chance por mordida. Nos outros 70%, vale a infecção comum. A transformação encerra a infecção comum e dura até o reinício da partida. Híbridos continuam usando armas e podem atravessar mapas sem perder os poderes.
 
@@ -227,11 +239,13 @@ Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando
 | WASD | Mover |
 | Shift | Segurar para correr |
 | G | Arrastar ou soltar aliado caído |
-| 1 a 4 | Equipar arma |
+| 1 a 4 | Equipar arma do atalho |
+| I | Organizar armas e mochila |
+| Botão direito com a AWP | Segurar para mirar |
 | Mouse | Olhar |
 | Clique esquerdo | Atirar ou selecionar uma opção de menu |
 | R | Recarregar |
-| 5 | Alternar entre punhos e arma |
+| F | Alternar entre punhos e arma |
 | Botão esquerdo com punhos | Socar ou manter sequência |
 | Botão direito com punhos | Tentáculo do Gosmento ou salto do Viral |
 | Espaço | Pular |
@@ -240,7 +254,7 @@ Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando
 | T | Reiniciar a partida |
 | C ou Ctrl | Segurar para agachar. Pressionar durante uma corrida para deslizar. |
 | J | Reiniciar animação da chaminé |
-| F | Emitir fumaça |
+| 5 | Emitir fumaça |
 | H | Mostrar/ocultar ajuda |
 | Esc | Abrir o menu de pausa ou retomar |
 | Menu de pausa | Configurações de sensibilidade ou retorno à tela inicial |

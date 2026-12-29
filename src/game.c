@@ -80,6 +80,46 @@ int game_equip(Game *g,int weapon) {
     g->reloading=0; g->reload_left=0; g->flash_left=0;
     return 1;
 }
+int game_slot(const Game *g,int weapon) {
+    for(int j=0;j<WEAPONS;j++) if(g->belt[j]==weapon+1) return j;
+    return -1;
+}
+int game_next(const Game *g,const World *w,int from) {
+    for(int j=1;j<=WEAPONS;j++) {
+        int slot=(from+j)%WEAPONS,weapon=g->belt[slot]-1;
+        if(slot!=from && world_weapon_allowed(w,weapon) && (g->owned&(1<<weapon))) return slot;
+    }
+    return -1;
+}
+void game_select(Game *g,const World *w,int slot) {
+    if(slot<0 || slot>=WEAPONS) return;
+    int weapon=g->belt[slot]-1;
+    if(!world_weapon_allowed(w,weapon) || !(g->owned&(1<<weapon))) return;
+    g->fists=0; game_equip(g,weapon);
+}
+void game_melee(Game *g,const World *w) {
+    if(g->fists) {
+        int at=game_slot(g,g->weapon);
+        if(at<0 || !world_weapon_allowed(w,g->weapon)) at=game_next(g,w,-1);
+        game_select(g,w,at);
+    } else {
+        g->fists=1; g->reloading=0; g->reload_left=0;
+    }
+}
+/* Cada comando identifica arma e destino. O host valida posse e faz a troca. */
+void game_arrange(Game *g,const World *w,unsigned command) {
+    if(!command || command>WEAPONS*(WEAPONS+1)) return;
+    int weapon=(command-1)/(WEAPONS+1), dest=(command-1)%(WEAPONS+1);
+    if(!(g->owned&(1<<weapon))) return;
+    int old=game_slot(g,weapon);
+    if(old>=0) g->belt[old]=dest<WEAPONS?g->belt[dest]:0;
+    if(dest<WEAPONS) g->belt[dest]=weapon+1;
+    if(!g->fists && game_slot(g,g->weapon)<0) {
+        int next=game_next(g,w,-1);
+        if(next<0) game_melee(g,w);
+        else game_select(g,w,next);
+    }
+}
 int game_buy(Game *g,int item) {
     if(item<0 || item>=2*WEAPONS) return 0;
     int weapon=item%WEAPONS, owned=g->owned&(1<<weapon);
@@ -88,7 +128,11 @@ int game_buy(Game *g,int item) {
         if(owned || g->wallet<spec->price) return 0;
         g->wallet-=spec->price; g->owned|=1<<weapon;
         g->clips[weapon]=spec->capacity; g->stock[weapon]=spec->pack;
-        game_equip(g,weapon);
+        for(int j=0;j<WEAPONS;j++) {
+            int at=(weapon+j)%WEAPONS;
+            if(!g->belt[at]) { g->belt[at]=weapon+1; break; }
+        }
+        g->fists=0; game_equip(g,weapon);
     } else {
         if(!owned || g->wallet<spec->ammo_price) return 0;
         g->wallet-=spec->ammo_price;
@@ -99,7 +143,7 @@ int game_buy(Game *g,int item) {
 }
 void game_init(Game *g) {
     *g=(Game){0}; g->z=8; g->y=EYE_HEIGHT; g->yaw=-90;
-    g->owned=1<<PISTOL; g->grounded=1; g->magazine=MAGAZINE_SIZE; g->reserve=48;
+    g->belt[0]=PISTOL+1; g->owned=1<<PISTOL; g->grounded=1; g->magazine=MAGAZINE_SIZE; g->reserve=48;
 }
 int game_shoot(Game *g) {
     if(g->fists || g->kick_left>KICK_SECONDS-.31f || g->reloading || g->shot_left>0 || g->magazine<=0) return 0;

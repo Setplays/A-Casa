@@ -43,6 +43,8 @@ static void test_rescue(void) {
     keys.actions=LAN_DRAG|LAN_REVIVE; tick(1);
     keys.actions=LAN_REVIVE; tick(370);
     assert(!host.members[1].drag_owner && !host.members[1].revive_progress && eb.health==0);
+    assert(eb.zombies[MAX_ZOMBIES+1].state==Z_DEAD && eb.zombies[MAX_ZOMBIES+1].ragdoll==1);
+    assert(eb.zombies[MAX_ZOMBIES+1].detached);
     wa.box_count--;
 
     keys.actions=LAN_DRAG; tick(1);
@@ -445,10 +447,27 @@ int main(void) {
     assert(guest.versus && wb.map==MAP_YARD && !ea.wave.enabled && !ea.spawning);
     assert(guest.members[1].side==2 && guest.members[0].side==1);
     assert(a.weapon==RIFLE && b.weapon==RIFLE);
+    guest.outgoing.arrange=1+SNIPER*(WEAPONS+1); tick(20);
+    assert(b.belt[0]==SNIPER+1 && b.belt[3]==PISTOL+1 && a.belt[0]==PISTOL+1);
+    guest.outgoing.equip=1; tick(20); assert(b.weapon==SNIPER);
+    guest.outgoing.arrange=1+SNIPER*(WEAPONS+1)+WEAPONS; tick(20);
+    assert(!b.belt[0] && b.weapon!=SNIPER);
+    guest.outgoing.equip=1; tick(10); assert(b.weapon!=SNIPER);
     a.x=-4; a.z=9; host.members[1].game.x=4; host.members[1].game.z=9;
     keys.actions=LAN_AUTO_FIRE; tick(20); keys.actions=0; tick(15);
     assert(host.score[0]==1 && guest.score[0]==1 && eb.health==0 && guest.members[1].respawn>0);
+    Zombie *corpse=&ea.zombies[MAX_ZOMBIES+1];
+    assert(corpse->state==Z_DEAD && corpse->ragdoll==1);
+    assert(eb.zombies[MAX_ZOMBIES+1].state==Z_DEAD && eb.zombies[MAX_ZOMBIES+1].wound_count);
+    float *skull=corpse->rag_points[0].pos;
+    keys.yaw=atan2f(skull[2]-a.z,skull[0]-a.x)*180/PI;
+    keys.pitch=atan2f(skull[1]-game_eye(&a),hypotf(skull[0]-a.x,skull[2]-a.z))*180/PI;
+    keys.equip=4; keys.actions=LAN_FIRE; tick(1); keys=(LanInput){0}; tick(24);
+    assert((corpse->detached&1u) && (eb.zombies[MAX_ZOMBIES+1].detached&1u));
+    assert(guest.score[0]==1);
     tick(370); assert(eb.health==100 && b.x>20 && guest.members[1].shield>0);
+    assert(!b.belt[0] && b.belt[3]==PISTOL+1 && eb.zombies[MAX_ZOMBIES+1].state==Z_UNUSED);
+    keys.equip=3; tick(1); keys.equip=0;
     host.score[0]=VERSUS_LIMIT-1;
     tick(245);
     a.x=-4; a.z=9; host.members[1].game.x=4; host.members[1].game.z=9;

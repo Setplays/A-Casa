@@ -55,3 +55,4 @@ test: test-update
 test-update: tests/test_update.c src/update.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -UNDEBUG tests/test_update.c -o test_update$(EXE)
 	./test_update$(EXE)
+a_casa$(EXE) test-integration: src/loadout.inc

@@ -60,6 +60,7 @@ typedef struct {
     float punch, chain, ability, cooldown, pulse;
     float rope[10][3], prior[10][3];
     int ammo_taken[4];
+    int belt[WEAPONS]; /* zero = livre, demais = arma + 1 */
     int weapon, owned, wallet, clips[WEAPONS], stock[WEAPONS];
     int infected, episodes, frenzy, taps, torn;
     float infection_clock, frenzy_age;
@@ -69,6 +70,11 @@ typedef struct {
 #define DAY_TIME 480.f
 static inline float game_eye(const Game *g) { return g->y-.66f*g->crouch; }
 int stance_blocked(const World *w,float x,float y,float z,float radius,float crouch);
+int game_slot(const Game *g,int weapon);
+int game_next(const Game *g,const World *w,int from);
+void game_select(Game *g,const World *w,int slot);
+void game_arrange(Game *g,const World *w,unsigned command);
+void game_melee(Game *g,const World *w);
 int game_equip(Game *g,int weapon);
 int game_buy(Game *g,int item);
 float world_surface(const World *w,float x,float z,float max_height);

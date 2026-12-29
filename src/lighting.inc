@@ -39,11 +39,11 @@ static GLuint shader_pair(const char *vs,const char *fs) {
 static const char sky_vs[] =
 "#version 120\n"
 "uniform mat4 view;\n"
-"uniform float aspect;\n"
+"uniform float aspect,lens;\n"
 "varying vec3 ray;\n"
 "void main(){\n"
 "    gl_Position=gl_Vertex;\n"
-"    ray=(vec4(gl_Vertex.x*aspect*.637,gl_Vertex.y*.637,-1.,0.)*view).xyz;\n"
+"    ray=(vec4(gl_Vertex.x*aspect*lens,gl_Vertex.y*lens,-1.,0.)*view).xyz;\n"
 "}\n";
 static const char sky_fs[] =
 "#version 120\n"
@@ -238,7 +238,7 @@ static void rain_draw(void) {
 static void geometry(const Game *camera,const Zombie *visual) {
     draw_world(); draw_objectives();
     for(int i=0;i<LAN_PLAYERS;i++)
-        if((i==lan.slot && (casting || game.fallen)) || (i!=lan.slot && lan.ready && lan.members[i].active))
+        if((i==lan.slot && (casting || game.fallen || death_camera())) || (i!=lan.slot && lan.ready && lan.members[i].active))
             draw_teammate(i,camera);
     draw_enemies(&enemies,visual);
 }
@@ -279,6 +279,7 @@ static void render_world(const Game *camera,const Zombie *visual,PlayerView view
         gfxUniform1f(U("day"),day_factor);
         gfxUniform1f(U("rain"),rainfall);
         if(!pass) {
+            gfxUniform1f(U("lens"),scoped()?.15925f:.637f);
             gfxUniform1f(U("aspect"),(float)width/height);
             gfxUniform1f(U("seconds"),world.clock);
             glBegin(GL_QUADS);
