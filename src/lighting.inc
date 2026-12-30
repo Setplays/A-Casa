@@ -165,7 +165,9 @@ static int cell(float p) { return (int)clampf((p/80+.5f)*GRID,0,GRID-1); }
 static void update_cover(void) {
     static int map=-1;
     static unsigned damage,roofs;
-    if(map==(int)world.map && damage==world.damage_id && roofs==world.roofs) return;
+    static GLuint program;
+    if(map==(int)world.map && damage==world.damage_id && roofs==world.roofs && program==scene_program) return;
+    program=scene_program;
     map=world.map; damage=world.damage_id; roofs=world.roofs;
     memset(shelter,0,sizeof shelter);
     for(int i=0;i<world.box_count;i++) {
@@ -193,7 +195,8 @@ static void update_cover(void) {
     }
 }
 static void climate(void) {
-    init_light(); update_cover();
+    if(option[SHADING]) init_light();
+    if(option[RAIN] || (option[SHADING] && scene_program)) update_cover();
     float t=world.clock,angle=2*PI*(t/DAY_TIME+1.f/12),alt=sinf(angle);
     float sign=alt>=0?1:-1;
     day_factor=clampf(.5f+alt*2.8f,0,1);
@@ -240,11 +243,11 @@ static void geometry(const Game *camera,const Zombie *visual) {
     for(int i=0;i<LAN_PLAYERS;i++)
         if((i==lan.slot && (casting || game.fallen || death_camera())) || (i!=lan.slot && lan.ready && lan.members[i].active))
             draw_teammate(i,camera);
-    draw_enemies(&enemies,visual);
+    draw_enemies(&enemies,visual,option[PARTICLES] && !casting,world.clock,option[DETAILS] && !casting);
 }
 static void render_world(const Game *camera,const Zombie *visual,PlayerView view) {
     eye_pos[0]=view.x; eye_pos[1]=view.y; eye_pos[2]=view.z;
-    if(!scene_program) {
+    if(!option[SHADING] || !scene_program) {
         glPushAttrib(GL_LIGHTING_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
         GLfloat tone[]={.49f+.51f*day_factor,.55f+.45f*day_factor,.70f+.30f*day_factor,1};
         glEnable(GL_LIGHTING); glEnable(GL_COLOR_MATERIAL);
@@ -289,7 +292,7 @@ static void render_world(const Game *camera,const Zombie *visual,PlayerView view
         } else {
             gfxUniformMatrix4fv(U("sunView"),1,GL_FALSE,sun_view);
             gfxUniform3fv(U("eye"),1,eye_pos);
-            gfxUniform1f(U("flash"),clampf(game.flash_left/.09f,0,1));
+            gfxUniform1f(U("flash"),clampf(camera->flash_left/.09f,0,1));
             gfxUniform1i(U("diffuse"),0); gfxUniform1i(U("depths"),1); gfxUniform1i(U("cover"),2);
             gfxActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D,cover_tex);
             gfxActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D,depth_map);

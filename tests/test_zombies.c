@@ -210,7 +210,8 @@ static void test_kick_and_local_damage(void) {
     advance(.4f);
     assert(z->z<3.8f && e.health==100 && enemies_alive(&e)==2);
     assert(z->rag_points[0].pos[1]<1.6f);
-    advance(1.6f);
+    advance(.8f); assert(z->ragdoll==1);
+    advance(1.7f);
     assert(z->state==Z_WALKING || z->state==Z_CRAWLING);
 
     reset(); z=target(); z->z=4.5f;
@@ -253,6 +254,14 @@ static void test_ragdoll_contacts(void) {
     z->z=3.6f;
     kick();
     assert(z->ragdoll==1);
+    /* Mesmo apos uma espera longa, uma queda no ar reinicia o prazo. */
+    for(int i=0;i<RAGDOLL_PARTS;i++) {
+        z->rag_points[i].pos[1]+=9;
+        z->rag_points[i].previous[1]+=9;
+    }
+    z->age=3.1f; advance(.1f);
+    assert(z->age==0 && z->ragdoll==1);
+    reset(); z=target(); z->z=3.6f; kick();
     /* Sobrepoe uma cabeca solta ao proprio torax e verifica a separacao. */
     for(int i=0;i<RAGDOLL_PARTS;i++)
         memcpy(z->rag_points[i].previous,z->rag_points[i].pos,sizeof z->rag_points[i].pos);

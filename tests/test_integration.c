@@ -95,6 +95,16 @@ int main(int argc,char **argv) {
     assert(screen==HOME && !locked);
     menu_click(width/2,height*365/600);
     assert(screen==SETTINGS);
+    menu_click(width/2,height*190/600); assert(screen==OPTIONS);
+    menu_click(width*310/960,height*455/600);
+    for(int i=0;i<RUN_TOGGLE;i++) assert(!option[i]);
+    display(); assert(!glGetError());
+    for(int i=0;i<OPTION_COUNT;i++)
+        menu_click(width*(305+256*(i%2))/960,height*(195+58*(i/2))/600);
+    memset(option,0,sizeof option); load_sensitivity();
+    for(int i=0;i<OPTION_COUNT;i++) assert(option[i]);
+    display(); assert(!glGetError());
+    key_down(27,0,0); assert(screen==SETTINGS);
     menu_click(width/2,height*410/600); assert(screen==CONTROLS);
     display();
     menu_click(width*300/960,height*310/600);
@@ -121,6 +131,22 @@ int main(int argc,char **argv) {
     snprintf(port_text,sizeof port_text,"%d",LAN_PORT+2);
     start_lan(LAN_HOST);
     assert(lan.role==LAN_HOST && screen==PLAY && locked && session_port==LAN_PORT+2);
+    key_down('\t',0,0); assert(roster); display(); key_up('\t',0,0); assert(!roster);
+    key_down('w',0,0); special_down(GLUT_KEY_SHIFT_L,0,0); special_up(GLUT_KEY_SHIFT_L,0,0);
+    assert(sprinting()); key_down('a',0,0); key_up('w',0,0); assert(sprinting());
+    key_up('a',0,0); key_down('w',0,0); assert(!sprinting()); key_up('w',0,0);
+    key_down('c',0,0); key_up('c',0,0); assert(ducking());
+    special_down(GLUT_KEY_CTRL_L,0,0); special_up(GLUT_KEY_CTRL_L,0,0); assert(!ducking());
+    option[RUN_TOGGLE]=option[DUCK_TOGGLE]=0; save_sensitivity();
+    for(int j=H_VIRAL;j<=H_SLIME;j++) {
+        game.hybrid=j; game.fists=1; display(); game.fists=0; display();
+        assert(!glGetError());
+    }
+    game.hybrid=HUMAN;
+    lan.role=LAN_GUEST; lan.ready=1;
+    int rounds=game.magazine;
+    predict_shot(); assert(local_flash>0 && game.magazine==rounds);
+    lan.role=LAN_HOST; lan.ready=0;
     /* As teclas e o HUD usam o mesmo estado de resgate da partida LAN. */
     lan.ready=1;
     game.x=6; game.z=8;

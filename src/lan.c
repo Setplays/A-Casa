@@ -1,4 +1,7 @@
 /* TCP local, com frames limitados e serializacao explicita independente do ABI. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "lan.h"
 #include <math.h>
 #include <stdlib.h>
@@ -37,6 +40,18 @@ typedef struct {
     int read, valid;
 } Wire;
 
+/* RTT medido no anfitriao, sem depender dos relogios dos convidados. */
+static double milliseconds(void) {
+#ifdef _WIN32
+    LARGE_INTEGER now,hz;
+    QueryPerformanceFrequency(&hz); QueryPerformanceCounter(&now);
+    return (double)now.QuadPart*1000/hz.QuadPart;
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return now.tv_sec*1000.0+now.tv_nsec/1e6;
+#endif
+}
 static uint32_t word(Wire *w, uint32_t value) {
     if(w->pos+4>w->end) { w->valid=0; return 0; }
     unsigned char *p=w->data+w->pos;
@@ -67,7 +82,7 @@ static void number(Wire *w,float *value) {
     }
 }
 
-enum { INPUT_SIGNATURE=0x41431201u, SNAPSHOT_SIGNATURE=0x41431202u, FULL_SIGNATURE=0x41431203u };
+enum { PACKED_SIGNATURE=0x41431304u, INPUT_SIGNATURE=0x41431301u, SNAPSHOT_SIGNATURE=0x41431302u, FULL_SIGNATURE=0x41431303u };
 
 #define F(v) number(w,&(v))
 #define I(v) do { uint32_t n=word(w,w->read?0:(uint32_t)(v)); if(w->read) (v)=n; } while(0)
@@ -143,6 +158,11 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e,
     for(int j=0;j<LAN_PLAYERS;j++) {
         LanMember *m=&l->members[j];
         I(m->active);
+        if(!m->active) { if(w->read) l->ping[j]=0; }
+        else {
+            unsigned ping=short_word(w,l->ping[j]);
+            if(w->read) l->ping[j]=ping;
+        }
         if(m->active!=0 && m->active!=1) { w->valid=0; return; }
         if(!m->active) continue;
         I(m->side); F(m->shield); F(m->respawn); F(m->change_delay);
@@ -167,7 +187,12 @@ static void wire_snapshot(Wire *w,Lan *l,int slot,World *world,Enemies *e,
     unsigned prior=world->damage_id;
     I(world->damage_id); I(world->doors); I(world->roofs);
     if(world->damage_id>MAX_BOXES+2*MAX_HOUSES) { w->valid=0; return; }
-    if(world->damage_id) {
+    /* TCP entrega em ordem. Repita o mapa de danos apenas quando mudar. */
+    LanPeer *peer=&l->peers[slot];
+    unsigned changed=world->damage_id && (peer->epoch!=l->match_epoch || peer->damage!=world->damage_id);
+    I(changed);
+    if(changed>1 || (w->read && !changed && prior!=world->damage_id && world->damage_id)) { w->valid=0; return; }
+    if(changed) {
         for(int j=0;j<MAX_BOXES/32;j++) I(world->broken[j]);
         if(w->read) {
             for(int j=0;j<world->box_count;j++) if(world->broken[j/32]&(1u<<(j%32))) world->boxes[j].solid=0;
@@ -439,7 +464,7 @@ static void drop_guest(Lan *l,Enemies *e,int slot) {
     if(m->active) grapple_release(e,&m->player.grab);
     close_peer(&l->peers[slot]);
     e->zombies[MAX_ZOMBIES+slot]=(Zombie){0};
-    m->active=0; clear_rescue(m);
+    m->active=0; l->ping[slot]=0; clear_rescue(m);
     e->wave.votes&=~(1u<<slot);
     e->campaign.route_votes[0]&=~(1u<<slot);
     e->campaign.route_votes[1]&=~(1u<<slot);
@@ -521,10 +546,10 @@ static void refresh_motion(Lan *l,const Enemies *e,int reset) {
         const Zombie *z=&e->zombies[i];
         set_motion(&l->zombie_motion[i],(LanPose){.x=z->x,.y=zombie_height(z),.z=z->z,.yaw=z->yaw,.phase=z->phase},z->state,progress,reset);
     }
-    if(reset) l->snapshot_span=1.0f/30;
+    if(reset) l->snapshot_span=.026f;
     else if(l->snapshot_age>.012f) {
         float interval=fminf(.10f,fmaxf(1.0f/30,l->snapshot_age));
-        l->snapshot_span+=.30f*(interval-l->snapshot_span);
+        l->snapshot_span+=.30f*(.78f*interval-l->snapshot_span);
     }
     l->snapshot_age=0;
 }
@@ -645,6 +670,41 @@ Game lan_view_game(const Lan *l,const Game *g,const World *w) {
 
 enum { PEER_OFFLINE, PEER_OK, PEER_INVALID, PEER_FULL };
 
+/* Um byte de mascara por oito bytes. Quadros independentes, sem perda de
+   precisao. Se a mascara nao compensar, use o formato integral. */
+static void compact_frame(Wire *w,unsigned char *out) {
+    size_t n=w->pos;
+    Wire packed={out,4,n,0,1};
+    word(&packed,PACKED_SIGNATURE); word(&packed,(uint32_t)(n-8));
+    size_t j=packed.pos;
+    for(size_t i=8;i<n;) {
+        if(j>=n) return;
+        size_t index=j++;
+        unsigned mask=0;
+        for(unsigned bit=1;bit<=128 && i<n;bit<<=1,i++) {
+            if(!w->data[i]) continue;
+            if(j>=n) return;
+            mask|=bit; out[j++]=w->data[i];
+        }
+        out[index]=(unsigned char)mask;
+    }
+    if(j<n) { memcpy(w->data+4,out+4,j-4); w->pos=j; }
+}
+static int expand_frame(Wire *w,unsigned char *out) {
+    size_t n=word(w,0);
+    if(!w->valid || n>LAN_FRAME-8 || n<4) return 0;
+    for(size_t i=0;i<n;) {
+        if(w->pos>=w->end) return 0;
+        unsigned mask=w->data[w->pos++];
+        for(unsigned bit=1;bit<=128 && i<n;bit<<=1,i++) {
+            if((mask&bit) && w->pos>=w->end) return 0;
+            out[i]=(mask&bit)?w->data[w->pos++]:0;
+        }
+    }
+    if(w->pos!=w->end) return 0;
+    *w=(Wire){out,0,n,1,1};
+    return 1;
+}
 static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies *e) {
     Wire w={p->rx,0,p->used,1,1};
     uint32_t size=word(&w,0);
@@ -653,17 +713,27 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
     w.end=size;
     uint32_t signature=word(&w,0);
     if(l->role==LAN_HOST && signature==INPUT_SIGNATURE) {
+        uint32_t echo=word(&w,0);
         LanInput i={0}; wire_input(&w,&i);
         if(!w.valid || w.pos!=size) return PEER_INVALID;
+        if(echo && echo==p->probe && p->measuring) {
+            double sample=fmax(1,fmin(65535,milliseconds()-p->probe_time));
+            p->ping_ms=p->ping_ms?.75*p->ping_ms+.25*sample:sample;
+            l->ping[slot]=(unsigned)(p->ping_ms+.5);
+            p->measuring=0;
+        }
         apply_input(&p->incoming,i);
         if(!l->versus && !l->members[slot].active) horde_spawn(l,world,slot);
         l->members[slot].active=1;
-    } else if(l->role==LAN_GUEST && signature==SNAPSHOT_SIGNATURE) {
+    } else if(l->role==LAN_GUEST && (signature==SNAPSHOT_SIGNATURE || signature==PACKED_SIGNATURE)) {
+        if(signature==PACKED_SIGNATURE && !expand_frame(&w,l->scratch)) return PEER_INVALID;
+        uint32_t probe=word(&w,0);
+        if(probe!=p->probe) { p->probe=probe; p->echo=probe; }
         int was_held=grapple_busy(e)||g->frenzy||infection_warning(g)||g->special>=2;
         int dead=e->health<=0, old_side=l->members[l->slot].side;
         uint32_t epoch=l->match_epoch, move_id=0, steps=0;
         wire_snapshot(&w,l,0,world,e,&move_id,&steps);
-        if(!w.valid || w.pos!=size) return PEER_INVALID;
+        if(!w.valid || w.pos!=w.end) return PEER_INVALID;
         const LanMember *local=&l->members[l->slot];
         *g=local->game; use_player(e,local->player);
         int held=grapple_busy(e)||g->frenzy||infection_warning(g)||g->special>=2;
@@ -691,14 +761,25 @@ static int receive_frame(Lan *l,LanPeer *p,int slot,Game *g,World *world,Enemies
 static void enqueue(Lan *l,LanPeer *p,int slot,World *world,Enemies *e) {
     Wire w={p->tx,4,sizeof p->tx,0,1};
     word(&w,l->role==LAN_HOST?SNAPSHOT_SIGNATURE:INPUT_SIGNATURE);
-    if(l->role==LAN_HOST)
+    if(l->role==LAN_HOST) {
+        double now=milliseconds();
+        if(!p->probe || now-p->probe_time>=(p->measuring?4000:500)) {
+            if(!++p->probe) p->probe=1;
+            p->measuring=1; p->probe_time=now;
+        }
+        word(&w,p->probe);
+        p->pending_epoch=l->match_epoch; p->pending_damage=world->damage_id;
         wire_snapshot(&w,l,slot,world,e,&p->applied_move,&p->applied_steps);
-    else {
+    } else {
+        word(&w,p->echo); p->echo=0;
+        p->held=l->outgoing.actions&(LAN_AUTO_FIRE|LAN_REVIVE|LAN_SPRINT|LAN_DUCK|LAN_ALT);
+        p->forward=l->outgoing.forward; p->side=l->outgoing.side;
         wire_input(&w,&l->outgoing);
         l->prediction.jumped=0;
         l->outgoing.actions=l->outgoing.interact=l->outgoing.buy=l->outgoing.equip=l->outgoing.arrange=l->outgoing.choose=0;
     }
     if(!w.valid) return;
+    if(l->role==LAN_HOST) compact_frame(&w,l->scratch);
     p->length=w.pos; p->sent=0;
     w.pos=0; word(&w,(uint32_t)p->length);
 }
@@ -721,14 +802,20 @@ static int poll_peer(Lan *l,int slot,Game *g,World *world,Enemies *e,float dt) {
         }
     }
     int replaceable=l->role==LAN_HOST && p->sent==0;
-    if((p->sent==p->length || replaceable) && p->send_clock>=1.0f/30 &&
+    /* Nao esperar o proximo envio periodico para uma transicao ou disparo. */
+    const LanInput *i=&l->outgoing;
+    int urgent=l->role==LAN_GUEST && (p->echo || i->actions!=p->held || i->interact ||
+        i->equip || i->arrange || i->choose || i->buy || i->forward!=p->forward || i->side!=p->side);
+    float period=l->role==LAN_GUEST?1.f/60:1.f/30;
+    if((p->sent==p->length || replaceable) && (urgent || p->send_clock>=period) &&
        (l->role==LAN_GUEST || l->members[slot].active)) {
-        enqueue(l,p,slot,world,e); p->send_clock=0;
+        enqueue(l,p,slot,world,e); p->send_clock=urgent?0:fmodf(p->send_clock,period);
     }
     if(p->sent<p->length) {
         int n=send(s,(const char *)p->tx+p->sent,(int)(p->length-p->sent),MSG_NOSIGNAL);
         if(n<0 && !pending()) return PEER_OFFLINE;
         if(n>0) p->sent+=(size_t)n;
+        if(p->sent==p->length) { p->epoch=p->pending_epoch; p->damage=p->pending_damage; }
     }
     return PEER_OK;
 }

@@ -5,6 +5,38 @@ static void box(float x,float y,float z,float sx,float sy,float sz,float r,float
     glColor3f(r,g,b); glPushMatrix(); glTranslatef(x,y,z); glScalef(sx,sy,sz);
     glutSolidCube(1); glPopMatrix();
 }
+static float smooth_step(float x) {
+    x=fminf(1,fmaxf(x,0));
+    return x*x*(3-2*x);
+}
+static void gel(float x,float y,float z,float rx,float ry,float rz,float shine) {
+    glPushMatrix(); glTranslatef(x,y,z); glScalef(rx,ry,rz);
+    glColor3f(.017f+shine*.69f,.023f+shine*.84f,.034f+shine);
+    glutSolidSphere(1,10,7);
+    glPopMatrix();
+}
+/* Uma gota cresce, afina no topo e se solta. O ciclo usa o relogio do mapa. */
+void black_slime(float x,float y,float z,float scale,float time,int detail,int drops) {
+    glPushMatrix(); glTranslatef(x,y,z); glScalef(scale,scale,scale);
+    float wave=sinf(time*3.6f);
+    gel(0,0,0,.18f+.014f*wave,.17f-.013f*wave,.145f,.018f);
+    for(int i=-1;i<=1;i++) {
+        float t=time*2.1f+i*2.3f;
+        float u=i*.104f+.012f*sinf(t),v=.026f*cosf(t);
+        float f=fmodf(time*.77f+1+i*.37f,1);
+        float h=.06f+.16f*fminf(f/.76f,1)*(1-smooth_step((f-.76f)/.24f));
+        gel(u,v,.077f,.079f,.126f+.018f*sinf(t),.079f,.011f);
+        if(!detail) continue;
+        gel(u-.029f,v+.056f,.142f,.013f,.026f,.008f,.45f);
+        gel(u,-.083f-h*.5f,.098f,.034f,h*.65f,.033f,.012f);
+        float fall=fmaxf(0,f-.76f);
+        if(!fall || drops) {
+            float radius=(.032f+.014f*f)*(1-smooth_step((f-.9f)*10));
+            gel(u,-.083f-(fall?.22f:h)-fall*fall*8,.098f,radius,radius*1.24f,radius,.034f);
+        }
+    }
+    glPopMatrix();
+}
 static void mound(const Zombie *z) {
     float s=z->state==Z_RISING?(.85f+.06f*sinf(z->age*30)):1;
     glPushMatrix(); glTranslatef(z->x,.025f,z->z); glScalef(s,1,s);
@@ -99,7 +131,7 @@ static void part_color(const Zombie *z,const ZombiePart *p,float color[3]) {
     } else { color[0]=.32f; color[1]=.23f; color[2]=.18f; }
     if(z->kind==VIRAL) { color[0]*=1.5f; color[1]*=.73f; color[2]*=.65f; }
     if(z->kind==MUSCLE) { color[0]*=1.25f; color[1]*=.8f; color[2]*=.85f; }
-    if(z->kind==SLIME) { color[0]=.07f; color[1]=.09f; color[2]=.10f; }
+    if(z->kind==SLIME) { color[0]=.027f; color[1]=.036f; color[2]=.05f; }
     if(z->kind==INFECTIOUS) { color[0]*=.55f; color[1]*=1.65f; color[2]*=.6f; }
     if(z->flash>0 && !z->detached) { color[0]*=1.2f; color[1]*=1.15f; }
 }
@@ -136,7 +168,7 @@ static void draw_part_details(const Zombie *z,int piece,const ZombiePart *p,int 
         if(z->kind==MUSCLE) box(0,.15f,.24f,.62f,.09f,.052f,.44f,.28f,.15f);
         if(z->kind==SLIME || z->kind==INFECTIOUS) for(int j=0;j<5;j++)
             box(-.24f+.12f*j,-.11f+.06f*(j%3),.18f,.08f,.20f,.075f,
-                z->kind==SLIME?.13f:.45f,z->kind==SLIME?.16f:.72f,.15f);
+                z->kind==SLIME?.042f:.45f,z->kind==SLIME?.055f:.72f,z->kind==SLIME?.073f:.15f);
         return;
     }
     if(piece==2) for(int side=0;side<2;side++) if(z->detached&(1u<<(3+side)))
@@ -187,7 +219,7 @@ void highlight_survivors(const Zombie zombies[],float elapsed) {
     }
     glPopAttrib();
 }
-void draw_enemies(const Enemies *e,const Zombie zombies[]) {
+void draw_enemies(const Enemies *e,const Zombie zombies[],int particles,float clock,int detail) {
     const GLdouble ground[]={0,1,0,-.012}; glClipPlane(GL_CLIP_PLANE0,ground);
     for(int i=0;i<MAX_ZOMBIES;i++) {
         const Zombie *z=&zombies[i]; if(z->state==Z_UNUSED) continue;
@@ -230,6 +262,8 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
                 wounded_part(z,logical,&part,color);
                 draw_part_details(z,logical,&part,physical);
             }
+            if(z->kind==SLIME && logical==1)
+                black_slime(-.12f,.1f,.145f,1.12f,clock+i,detail,particles);
             if(detached && k<ZOMBIE_PARTS)
                 cut_surface(0,part.sy*.5f,0,part.sx*.88f,.035f,part.sz*.88f);
             glPopMatrix();
@@ -262,7 +296,7 @@ void draw_enemies(const Enemies *e,const Zombie zombies[]) {
         }
         glPopMatrix();
     }
-    for(int i=0;i<MAX_DIRT;i++) {
+    for(int i=0;particles && i<MAX_DIRT;i++) {
         const Dirt *p=&e->dirt[i]; if(p->life<=0) continue;
         box(p->x,p->y,p->z,p->size,p->size*.7f,p->size,.32f,.20f,.09f);
     }

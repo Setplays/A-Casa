@@ -1,6 +1,20 @@
-# A Casa v0.0.4
+# A Casa v0.0.5
 
 [Baixar A_Casa_Setup.exe para Windows x64](https://github.com/Setplays/A-Casa/releases/latest/download/A_Casa_Setup.exe)
+
+## Rede, gráficos e movimento
+
+Segure **Tab** na Horda ou no Versus para ver os participantes, a situação de cada um e o ping em milissegundos até o anfitrião. O anfitrião aparece com 0 ms. Os três pontos indicam que a primeira medição ainda está em andamento. O valor é uma média suavizada do tempo de ida e volta das mensagens do jogo, incluindo o processamento. Não é o tempo entre cada par de convidados.
+
+Os convidados enviam controles periodicamente a 60 Hz e antecipam ações e mudanças de direção na próxima consulta de rede. O recuo e o clarão locais são previstos. O anfitrião confirma os disparos, a munição e os acertos. O jogo compacta as atualizações sem perda e evita repetir os dados de destruição quando o mapa permanece igual.
+
+Em **Configurações → Gráficos e movimento**, personalize luz e sombras, texturas, partículas, chuva, destroços e detalhes do cenário. **Modo leve** desliga as seis opções. Reative cada uma conforme preferir. As opções são locais e não alteram colisões, destruição ou regras da sala. O ciclo de dia e noite permanece ativo com iluminação simplificada.
+
+- **Correr → Alternar**. Pressione Shift enquanto anda. Solte todas as direções para encerrar a corrida ou pressione Shift outra vez. Para correr novamente depois de parar, dê um novo toque enquanto se move.
+- **Agachar → Alternar**. Toque em C ou Ctrl para agachar. Toque novamente para levantar. Durante a corrida, o primeiro toque inicia o deslize.
+- Ambos começam em **Segurar**. As preferências são salvas com os controles.
+
+Jogadores e zumbis vivos em ragdoll reiniciam a contagem para levantar sempre que ficam sem apoio. O Gosmento tem gosma preta em movimento, o Viral ganha garras e marcas no rosto e o Musculoso tem ombros e punhos maiores. Os híbridos preservam partes do uniforme humano.
 
 ## Inventário, mira e corpos
 
@@ -12,7 +26,7 @@ Com a AWP, segure o botão direito para usar a luneta de 4×. Solte para sair. E
 
 Na morte, a câmera acompanha o corpo articulado. Use o mouse para girar a visão. Impactos de tiros podem separar a cabeça ou os membros, inclusive após a morte. Os danos se acumulam até o resgate, a troca de mapa, o reinício ou o retorno do jogador no Versus. Acertos no corpo já eliminado não contam como novos abates. A reanimação na horda continua possível.
 
-Todos os jogadores precisam da v0.0.4. A escolha de equipe e as 16 vagas mudaram o protocolo de rede.
+Todos os jogadores precisam da v0.0.5. A medição de ping e a compactação das mensagens mudaram o protocolo de rede.
 
 ## Versus no Pátio 07
 
@@ -31,7 +45,7 @@ Se você ainda usa a v0.0.1, instale a versão atual manualmente. Desde a v0.0.2
 
 A consulta é opcional para jogar. Recusar o download ou estar offline mantém a versão instalada. A verificação volta a ocorrer ao abrir o jogo. Os modos iniciados diretamente pela linha de comando não interrompem a partida para consultar atualizações.
 
-Para publicar, use tags numéricas como `v0.0.4`, ajuste GAME_VERSION em src/update.h, a versão do menu e DisplayVersion no instalador. Anexe `A_Casa_Setup.exe` com esse nome na publicação original. O diagnóstico `a_casa.exe --verify-release` baixa a última versão em memória e valida o resumo sem executar o instalador. Códigos de saída 0 indicam sucesso, 2 falha na consulta e 3 falha no download ou no resumo.
+Para publicar, use tags numéricas como `v0.0.5`, ajuste GAME_VERSION em src/update.h, a versão do menu e DisplayVersion no instalador. Anexe `A_Casa_Setup.exe` com esse nome na publicação original. O diagnóstico `a_casa.exe --verify-release` baixa a última versão em memória e valida o resumo sem executar o instalador. Códigos de saída 0 indicam sucesso, 2 falha na consulta e 3 falha no download ou no resumo.
 
 
 Pequeno FPS acadêmico em C11 com OpenGL clássico, GLU e FreeGLUT. O mapa contém a casa principal, jardim, floresta e três cabanas com interiores acessíveis. Os personagens usam geometria simples. As texturas são geradas pelo jogo, sem arquivos externos.
@@ -230,7 +244,7 @@ Em **Configurações → Controles**, clique em uma ação e pressione uma letra
 
 Segure Shift enquanto se move para correr a 8 m/s. Para dar uma voadora, corra, pule e aperte E no ar. O impulso inicial vale 2,5 vezes o de um chute comum. A distância depende de obstáculos e de colisões. Portas e resgates próximos têm prioridade sobre o chute.
 
-Na horda cooperativa, o chute derruba o aliado sem descontar vida. Durante a queda, use o mouse para girar a câmera em terceira pessoa. A recuperação começa após tocar o chão e leva cerca de 0,42 s. Ao terminar, a visão retorna à primeira pessoa. Jogadores em surto, agarrados ou já caídos ficam protegidos do chute. Todos os PCs devem instalar a mesma versão.
+Na horda cooperativa, o chute derruba o aliado sem descontar vida. Durante a queda, use o mouse para girar a câmera em terceira pessoa. Após pelo menos 1,3 s de apoio contínuo e com espaço livre, a animação de levantar leva cerca de 0,42 s. Ao terminar, a visão retorna à primeira pessoa. Jogadores em surto, agarrados ou já caídos ficam protegidos do chute. Todos os PCs devem instalar a mesma versão.
 
 Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando restam até três inimigos na onda ou após 60 segundos de combate. O limite de três inclui os que ainda vão surgir. A preparação não conta para o tempo.
 
@@ -239,6 +253,7 @@ Os zumbis vivos ganham uma silhueta dourada visível através das paredes quando
 | Entrada | Ação |
 |---|---|
 | WASD | Mover |
+| Tab | Manter pressionado para ver a sala e o ping |
 | Shift | Segurar para correr |
 | G | Arrastar ou soltar aliado caído |
 | 1 a 4 | Equipar arma do atalho |

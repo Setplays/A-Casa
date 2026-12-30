@@ -1,3 +1,11 @@
+# Rede, física e opções v0.0.5 — 30/12/2026
+
+As suítes de lógica e integração passaram em Linux com Mesa, inclusive no modo clássico. Os testes de renderização terminaram sem erros OpenGL. O teste de interface verificou Tab, corrida com duas direções, cancelamento ao parar, C e Ctrl, modo leve e persistência das opções. Foram inspecionadas imagens dos três híbridos, dos punhos do Gosmento, do painel de 16 vagas e dos gráficos simplificados. A física foi testada colocando o corpo de um jogador e o de um zumbi no ar com o contador vencido.
+
+A sala local com 16 participantes na preparação da Horda gerou um quadro de 5.716 bytes que ocupou 1.167 bytes após compactação. A proporção depende do estado da partida. A suíte TCP também simulou 180 ms sem entrega ao anfitrião e recebimentos irregulares. Em teste complementar local, uma pausa de 85 ms na resposta da sonda produziu uma medição de 85 ms nos dois lados. Um teste auxiliar comparou 160 quadros com diferentes tamanhos e proporções de zeros após codificação e leitura. Esses resultados não medem a latência pela internet ou pelo Radmin.
+
+O instalador x64 foi extraído e o executável comparado com o compilado pelo MinGW. Não houve partida entre computadores físicos separados nem medição de FPS em hardware de entrada.
+
 # Multiplayer v0.0.4 — 29/12/2026
 
 Os testes TCP locais conectaram 15 convidados a um anfitrião. Conferiram as 16 posições iniciais da horda e a recusa da 17ª conexão nos dois modos. No Versus, o espectador tentou entrar na equipe cheia, permaneceu fora do combate e depois ocupou a vaga restante na outra equipe, completando 8 contra 8.

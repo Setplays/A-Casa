@@ -23,10 +23,23 @@ static LanInput local_input;
 static int enemy_render_test=0;
 static const char *qte_preview=NULL;
 static void capture(int enabled);
-typedef enum { PLAY, HOME, SETTINGS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, INVENTORY, TEAMS, ROUTE } Screen;
+typedef enum { PLAY, HOME, SETTINGS, OPTIONS, CONTROLS, MULTIPLAYER, PAUSE, SESSION, SHOP, INVENTORY, TEAMS, ROUTE } Screen;
 static Screen settings_back=HOME;
 static Screen screen;
 static int fire_held;
+/* Resposta visual local. A municao, os acertos e o dano continuam no host. */
+static float local_flash,local_cadence;
+static int flash_weapon;
+static void predict_shot(void) {
+    if(lan.role!=LAN_GUEST || !lan.ready || enemies.health<=0 || game.fallen ||
+       grapple_busy(&enemies) || game.frenzy || infection_warning(&game) ||
+       (lan.versus && (lan.winner || !versus_live(&lan) || !playing_slot(&lan,lan.slot)))) return;
+    Game copy=game;
+    copy.shot_left=local_cadence;
+    if(game_shoot(&copy)) {
+        flash_weapon=game.weapon; local_cadence=copy.shot_left; local_flash=copy.flash_left;
+    }
+}
 enum { RUN=128, SHOOT, MIDDLE, RIGHT, LEFT_ARROW, UP_ARROW, RIGHT_ARROW, DOWN_ARROW, CTRL_KEY };
 typedef struct { int action,button; const char *name; } Binding;
 static Binding bindings[]={
@@ -81,6 +94,12 @@ static int smoke_test=0,frame_count=0;
 static float accumulator=0,smoke_clock=0;
 typedef struct { float x,y,z,life,size; } Smoke;
 static Smoke smoke[48];
+enum { SHADING, TEXTURES, PARTICLES, RAIN, DEBRIS, DETAILS, RUN_TOGGLE, DUCK_TOGGLE, OPTION_COUNT };
+static int option[OPTION_COUNT]={1,1,1,1,1,1,0,0};
+static int run_latch,duck_latch,roster;
+static int moving(void) { return keys['w'] || keys['a'] || keys['s'] || keys['d']; }
+static int sprinting(void) { return option[RUN_TOGGLE]?run_latch:keys[RUN]; }
+static int ducking(void) { return option[DUCK_TOGGLE]?duck_latch:(keys['c'] || keys[CTRL_KEY]); }
 static float clampf(float v,float a,float b) { return fmaxf(a,fminf(v,b)); }
 static void cube(float x,float y,float z,float sx,float sy,float sz,float r,float g,float b) {
     glColor3f(r,g,b); glPushMatrix(); glTranslatef(x,y,z); glScalef(sx,sy,sz);
@@ -145,6 +164,9 @@ static GLuint world_texture(int material) {
 }
 
 static void textured_box(const Box *b,Material material) {
+    if(!option[TEXTURES] || casting) {
+        cube(b->x,b->y,b->z,b->sx,b->sy,b->sz,b->r,b->g,b->b); return;
+    }
     static const int faces[6][4]={{0,1,3,2},{4,6,7,5},{0,2,6,4},{1,5,7,3},{0,4,5,1},{2,3,7,6}};
     float lo[]={b->x-b->sx/2,b->y-b->sy/2,b->z-b->sz/2};
     float hi[]={b->x+b->sx/2,b->y+b->sy/2,b->z+b->sz/2};
@@ -210,7 +232,7 @@ static void draw_bullet_blood(const PlayerView *view) {
 static void roof(const House *h) {
     float x=h->w/2+.3f,z=h->d/2+.3f;
     glPushMatrix(); glTranslatef(h->x,h->h,h->z);
-    glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,world_texture(h->main_house?TEX_BRICK:TEX_WOOD));
+    if(option[TEXTURES] && !casting) { glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D,world_texture(h->main_house?TEX_BRICK:TEX_WOOD)); }
     glColor3f(.58f,.27f,.13f);
     glBegin(GL_TRIANGLES);
     for(int side=-1;side<=1;side+=2) {
@@ -219,7 +241,7 @@ static void roof(const House *h) {
         glTexCoord2f(x,1.4f); glVertex3f(0,1.4f,side*z);
     }
     glEnd();
-    glBindTexture(GL_TEXTURE_2D,world_texture(TEX_ROOF));
+    if(option[TEXTURES] && !casting) glBindTexture(GL_TEXTURE_2D,world_texture(TEX_ROOF));
     glBegin(GL_QUADS);
     for(int side=-1;side<=1;side+=2) {
         glColor3f(side<0?.67f:.52f,side<0?.29f:.20f,.14f);
@@ -252,14 +274,14 @@ static void draw_world(void) {
     for(int i=0;i<world.box_count;i++) {
         const Box *b=&world.boxes[i];
         if(world.broken[i/32]&(1u<<(i%32))) continue;
-        if(world.map==MAP_YARD && b->solid && b->sy>=2.7f && b->sx>1 && b->sz>1)
+        if(option[DETAILS] && world.map==MAP_YARD && b->solid && b->sy>=2.7f && b->sx>1 && b->sz>1)
             cargo_detail(b);
         Material material=b->material;
         if(world.map==MAP_CITY && (b->sx>=7 || b->sz>=7 || (b->sy>2 && b->solid))) material=TEX_BRICK;
         if(material) textured_box(b,material);
         else cube(b->x,b->y,b->z,b->sx,b->sy,b->sz,b->r,b->g,b->b);
     }
-    for(int i=0;i<RUBBLE;i++) {
+    for(int i=0;option[DEBRIS] && i<RUBBLE;i++) {
         const Fragment *p=&world.fragments[i];
         if(p->life<=0) continue;
         float s=p->size*fminf(1,p->life*5);
@@ -270,7 +292,7 @@ static void draw_world(void) {
         glPopMatrix();
     }
     static const char *const storefronts[]={"ROUPAS","PADARIA","CONVENIENCIA","ESCRITORIOS"};
-    for(int i=0;!casting && i<world.building_count;i++) {
+    for(int i=0;!casting && option[DETAILS] && i<world.building_count;i++) {
         const Building *b=&world.buildings[i];
         if(hypotf(b->x-game.x,b->z-game.z)>19) continue;
         if(world.damage_id && world_ray(&world,(float[]){b->x,2.65f,b->z+4.3f},(float[]){0,0,-1},.5f)>.48f) continue;
@@ -420,12 +442,44 @@ static void text(float x,float y,const char *s) {
 }
 #include "spectator.inc"
 #include "loadout.inc"
+static void draw_roster(void) {
+    char line[80];
+    int count=0;
+    for(int i=0;i<LAN_PLAYERS;i++) count+=lan.members[i].active;
+    int step=(int)clampf((height-86.f)/fmaxf(1,count),15,24);
+    int x=width/2-209,top=(height+count*step+68)/2;
+    rect(x,top-count*step-68,418,count*step+68,.035f,.055f,.052f);
+    rect(x,top-3,418,3,.84f,.65f,.28f);
+    snprintf(line,sizeof line,"%s   /   %d DE %d",lan.versus?"VERSUS":"HORDA",count,LAN_PLAYERS);
+    glColor3f(.97f,.84f,.60f); text(x+14,top-23,line);
+    glColor3f(.61f,.73f,.69f); text(x+14,top-45,"JOGADOR"); text(x+176,top-45,"SITUACAO"); text(x+337,top-45,"PING");
+    int y=top-54;
+    for(int i=0;i<LAN_PLAYERS;i++) {
+        const LanMember *m=&lan.members[i];
+        if(!m->active) continue;
+        y-=step;
+        int me=lan.slot==i;
+        rect(x+8,y,402,step-1,me?.18f:.075f,me?.24f:.105f,me?.16f:.095f);
+        glColor3f(.91f,.92f,.83f);
+        snprintf(line,sizeof line,"J%d%s%s",i+1,i?"":" HOST",me?" (voce)":"");
+        text(x+14,y+(step-12)/2+2,line);
+        if(lan.versus && m->side==SIDE_BLUE) glColor3f(.41f,.75f,1);
+        if(lan.versus && m->side==SIDE_RED) glColor3f(1,.48f,.39f);
+        const char *role[]={"Escolhendo","Azul","Vermelho","Espectador"};
+        text(x+176,y+(step-12)/2+2,lan.versus?role[m->side]:m->player.health>0?"Em jogo":"Caido");
+        unsigned ms=lan.ping[i];
+        glColor3f(ms>90?1:.54f,ms>160?.42f:.86f,.52f);
+        if(i && !ms) strcpy(line,"...");
+        else snprintf(line,sizeof line,"%u ms",ms);
+        text(x+337,y+(step-12)/2+2,line);
+    }
+}
 static void hud(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,width,0,height);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
     if(watching()) {
-        watch_hud(); glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
+        watch_hud(); if(roster) draw_roster(); glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
         glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
         return;
     }
@@ -613,6 +667,7 @@ static void hud(void) {
         rect(width/2-105,height/2-67,210,10,.13f,.13f,.12f);
         rect(width/2-105,height/2-67,210*clampf(revive_progress/LAN_REVIVE_SECONDS,0,1),10,.30f,.73f,.41f);
     }
+    if(roster && lan.role) draw_roster();
     glEnable(GL_FOG); glEnable(GL_DEPTH_TEST);
     glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
 }
@@ -767,9 +822,11 @@ static void draw_first_person_weapon(const Game *g) {
     glRotatef(reload*22,0,0,1);
     glScalef(.65f,.65f,.65f);
     draw_weapon_model(g->weapon,kick,reload);
-    cube(-.015f,-.117f,.013f,.17f,.15f,.15f,.69f,.50f,.34f);
+    if(g->hybrid) hybrid_hand(g->hybrid,-1,-.015f,-.117f,.013f,.15f);
+    else cube(-.015f,-.117f,.013f,.17f,.15f,.15f,.69f,.50f,.34f);
     float reach=g->weapon==PISTOL?.15f:.37f;
-    cube(.09f,-.044f-reload*.09f,reach,.12f,.085f,.17f,.71f,.52f,.36f);
+    if(g->hybrid) hybrid_hand(g->hybrid,1,.09f,-.044f-reload*.09f,reach,.112f);
+    else cube(.09f,-.044f-reload*.09f,reach,.12f,.085f,.17f,.71f,.52f,.36f);
     cube(-.10f,-.226f,-.11f,.16f,.19f,.39f,.24f,.30f,.28f);
     glEnable(GL_FOG); glPopMatrix(); glMatrixMode(GL_PROJECTION); glPopMatrix(); glMatrixMode(GL_MODELVIEW);
 }
@@ -817,6 +874,7 @@ static int death_camera(void) {
 }
 static void draw_fallen_player(int slot,const float *color) {
     Zombie body=player_body(slot);
+    int kind=slot==lan.slot?game.hybrid:lan.members[slot].game.hybrid;
     ZombiePart parts[10]; zombie_parts(&body,parts);
     for(int k=0;k<RAGDOLL_PARTS;k++) {
         ZombiePart p=parts[zombie_rag_piece(k)];
@@ -832,15 +890,17 @@ static void draw_fallen_player(int slot,const float *color) {
             if(lan.versus) cube(0,.16f,-.01f,.44f,.19f,.46f,color[0],color[1],color[2]);
             else cube(0,.16f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
             cube(0,.09f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
+            hybrid_face(kind);
         } else if(k==1) {
             p.sx=.62f; p.sy=.65f; p.sz=.35f; wounded_part(&body,piece,&p,color);
             cube(0,.04f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
             cube(0,-.16f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
             for(int j=-1;j<=1;j++) cube(j*.16f,-.19f,.24f,.12f,.16f,.05f,.26f,.31f,.32f);
+            hybrid_chest(kind);
         } else if(k==5 || k==6) wounded_part(&body,piece,&p,(float[]){.14f,.34f,.53f});
         else if(k==7 || k==8) {
             wounded_part(&body,piece,&p,(float[]){.29f,.43f,.55f});
-            cube(0,0,.165f,.12f,.13f,.12f,.76f,.58f,.42f);
+            hybrid_hand(kind,k==7?-1:1,0,0,.165f,.12f);
         } else {
             wounded_part(&body,piece,&p,(float[]){.15f,.22f,.28f});
             if(k>=9) cube(0,-.15f,.045f,.24f,.14f,.34f,.12f,.15f,.15f);
@@ -909,6 +969,7 @@ static void draw_teammate(int slot,const Game *view) {
     float head_y=1.73f-.12f*pose, head_z=.18f*pose;
     float kick=clampf(g->flash_left/.09f,0,1);
     float reload=weapon_reload_pose(g);
+    glPushMatrix(); glTranslatef(0,1.25f,0); hybrid_chest(g->hybrid); glPopMatrix();
     cube(0,1.25f,0,.62f,.65f,.35f,color[0],color[1],color[2]);
     cube(0,1.29f,-.23f,.45f,.46f,.18f,.12f,.20f,.23f);
     cube(0,1.09f,.19f,.53f,.27f,.07f,.15f,.23f,.29f);
@@ -924,8 +985,7 @@ static void draw_teammate(int slot,const Game *view) {
             float elbow[]={side*(.37f+.06f*run),1.19f+.09f*pump,.12f+.32f*pump-.18f*run};
             kick_leg_section(shoulder,elbow,.16f,.16f,.17f,.3f,.4f);
             kick_leg_section(elbow,hand,.14f,.14f,.25f,.4f,.47f);
-            float s=g->hybrid==H_MUSCLE?.25f:.18f;
-            cube(hand[0],hand[1],hand[2],s,s,s,.76f,.58f,.42f);
+            hybrid_hand(g->hybrid,side,hand[0],hand[1],hand[2],.18f);
         } else if(pose>0) {
             cube(side*.33f,1.48f,.19f,.14f,.30f,.16f,.29f,.43f,.55f);
             cube(side*.23f,head_y,.17f,.12f,.16f,.14f,.76f,.58f,.42f);
@@ -934,7 +994,7 @@ static void draw_teammate(int slot,const Game *view) {
             if(!unarmed) swing-=reload*.12f;
             float reach=holding?.19f:0;
             cube(side*.30f,1.23f+swing,.23f+reach,.14f,.14f,.34f,.29f,.43f,.55f);
-            cube(side*.28f,1.24f+swing,.43f+reach,.12f,.13f,.12f,.76f,.58f,.42f);
+            hybrid_hand(g->hybrid,side,side*.28f,1.24f+swing,.43f+reach,.12f);
         }
         glPushMatrix();
         glTranslatef(side*.16f,.91f,0);
@@ -955,6 +1015,7 @@ static void draw_teammate(int slot,const Game *view) {
     if(lan.versus) cube(0,.16f,-.01f,.44f,.19f,.46f,color[0],color[1],color[2]);
     else cube(0,.16f,-.01f,.42f,.17f,.43f,.15f,.27f,.31f);
     cube(0,.09f,.207f,.34f,.065f,.075f,.09f,.12f,.15f);
+    hybrid_face(g->hybrid);
     if(g->infected) cube(0,.01f,.185f,.32f,.10f,.025f,.45f,.60f,.22f);
     glPopMatrix();
     if(!unarmed && member->player.grab.state==GRAB_NONE) {
@@ -974,6 +1035,7 @@ static void display(void) {
     climate();
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); glLoadIdentity();
     Game camera=lan_view_game(&lan,&game,&world);
+    if(lan.role==LAN_GUEST) camera.flash_left=flash_weapon==game.weapon?local_flash:0;
     PlayerView view=grapple_view(&enemies,&camera);
     if(watching()) view=watch_view();
     else if(game.fallen || death_camera()) view=orbit_view();
@@ -997,14 +1059,16 @@ static void display(void) {
         shown=visual;
     }
     render_world(&camera,shown,view);
-    rain_draw();
+    if(option[RAIN]) rain_draw();
     if(wave_highlight(&enemies)) highlight_survivors(shown,enemies.wave.elapsed);
     draw_rope(&game);
     if(lan.ready) for(int i=0;i<LAN_PLAYERS;i++)
         if(i!=lan.slot && lan.members[i].active) draw_rope(&lan.members[i].game);
-    draw_player_blood(&enemies,&game);
-    draw_bullet_blood(&view);
-    if(world.map==MAP_HOME && !(world.roofs&1u)) draw_smoke();
+    if(option[PARTICLES]) {
+        draw_player_blood(&enemies,&game);
+        if(option[TEXTURES]) draw_bullet_blood(&view);
+        if(world.map==MAP_HOME && !(world.roofs&1u)) draw_smoke();
+    }
     if(watching() && screen==PLAY) hud();
     else if(!watching() && (screen==PLAY || screen==PAUSE || screen==SESSION || screen==SHOP)) {
         glPushAttrib(GL_LIGHTING_BIT|GL_ENABLE_BIT|GL_CURRENT_BIT);
@@ -1041,8 +1105,8 @@ static void simulation_step(float step) {
         local_input.forward=locked?(float)(keys['w']-keys['s']):0;
         local_input.side=locked?(float)(keys['d']-keys['a']):0;
         if(locked && keys[RIGHT]) local_input.actions|=LAN_ALT;
-        if(locked && (keys['c'] || keys[CTRL_KEY])) local_input.actions|=LAN_DUCK;
-        if(locked && keys[RUN]) local_input.actions|=LAN_SPRINT;
+        if(locked && ducking()) local_input.actions|=LAN_DUCK;
+        if(locked && sprinting()) local_input.actions|=LAN_SPRINT;
         if(locked && fire_held) local_input.actions|=LAN_AUTO_FIRE;
         if(locked && keys['e']) local_input.actions|=LAN_REVIVE;
         lan_host_step(&lan,&game,&world,&enemies,&local_input,step);
@@ -1053,9 +1117,9 @@ static void simulation_step(float step) {
     int held=grapple_busy(&enemies);
     if(enemies.health>0) loot_collect(&enemies,&game);
     world.clock=fmodf(world.clock+step,DAY_TIME);
-    game.duck=!held && (keys['c'] || keys[CTRL_KEY]);
+    game.duck=!held && ducking();
     if(held) game.slide=0;
-    game.sprint=!held && keys[RUN];
+    game.sprint=!held && sprinting();
     melee_update(&enemies,&world,&game,NULL,0,step,fire_held,keys[RIGHT]);
     game_update(&game,&world,step,held?0:(float)(keys['w']-keys['s']),
                 held?0:(float)(keys['d']-keys['a']),held?0:keys[' ']);
@@ -1085,11 +1149,14 @@ static void timer(int value) {
 #endif
     (void)value; int now=glutGet(GLUT_ELAPSED_TIME);
     float dt=clampf((now-last_ms)/1000.0f,0,.1f); last_ms=now;
+    local_flash=fmaxf(0,local_flash-dt);
+    local_cadence=fmaxf(0,local_cadence-dt);
     if(lan.role==LAN_GUEST) {
+        if(fire_held && game.weapon==RIFLE) predict_shot();
         lan.outgoing.actions &= ~(LAN_AUTO_FIRE|LAN_REVIVE|LAN_SPRINT|LAN_DUCK|LAN_ALT);
-        if(locked && (keys['c'] || keys[CTRL_KEY])) lan.outgoing.actions|=LAN_DUCK;
+        if(locked && ducking()) lan.outgoing.actions|=LAN_DUCK;
         if(locked && keys[RIGHT]) lan.outgoing.actions|=LAN_ALT;
-        if(locked && keys[RUN]) lan.outgoing.actions|=LAN_SPRINT;
+        if(locked && sprinting()) lan.outgoing.actions|=LAN_SPRINT;
         if(locked && fire_held) lan.outgoing.actions |= LAN_AUTO_FIRE;
         if(locked && keys['e']) lan.outgoing.actions |= LAN_REVIVE;
         lan.outgoing.yaw=lan.aim_yaw; lan.outgoing.pitch=lan.aim_pitch;
@@ -1125,7 +1192,7 @@ static void timer(int value) {
         }
     } else accumulator=0;
     confirm_side();
-    if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==INVENTORY || screen==PAUSE || screen==SESSION || ((screen==SETTINGS || screen==CONTROLS) && settings_back==PAUSE))) {
+    if(enemies.campaign.phase!=ROUTE_PLAY && (screen==PLAY || screen==SHOP || screen==INVENTORY || screen==PAUSE || screen==SESSION || ((screen==SETTINGS || screen==OPTIONS || screen==CONTROLS) && settings_back==PAUSE))) {
         screen=ROUTE; capture(0);
     } else if(screen==ROUTE && enemies.campaign.phase==ROUTE_PLAY) {
         screen=PLAY; capture(enemies.health>0);
@@ -1137,6 +1204,7 @@ static void timer(int value) {
     glutPostRedisplay(); glutTimerFunc(8,timer,0);
 }
 static void capture(int enabled) {
+    run_latch=duck_latch=roster=0;
     locked=enabled; fire_held=shifts=controls=0; listening=-1; memset(keys,0,sizeof keys); grapple_input(&enemies,0);
     glutSetCursor(locked?GLUT_CURSOR_NONE:GLUT_CURSOR_INHERIT);
     if(locked) glutWarpPointer(width/2,height/2);
@@ -1178,6 +1246,8 @@ static void press(int button) {
     if(enemies.health<=0) return;
     if(!locked || keys[key]) return;
     keys[key]=1;
+    if(key==RUN && option[RUN_TOGGLE] && moving()) run_latch=!run_latch;
+    if((key=='c' || key==CTRL_KEY) && option[DUCK_TOGGLE]) duck_latch=!duck_latch;
     if(lan.role || enemies.wave.enabled) {
         LanInput *i=lan.role==LAN_GUEST?&lan.outgoing:&local_input;
         if(lan.role==LAN_GUEST && !lan.ready) return;
@@ -1205,6 +1275,7 @@ static void press(int button) {
 static void release_button(int button) {
     int key=action_for(button);
     keys[key]=0;
+    if(!moving()) run_latch=0;
     if(key==SHOOT) fire_held=0;
     if(key=='e') grapple_input(&enemies,0);
 }
@@ -1216,10 +1287,12 @@ static int normal_key(unsigned char key) {
 }
 static void key_down(unsigned char key,int x,int y) {
     (void)x; (void)y;
+    if(key=='\t' && screen==PLAY && lan.role) { roster=1; return; }
     if(key<128) press(normal_key(key));
 }
 static void key_up(unsigned char key,int x,int y) {
     (void)x; (void)y;
+    if(key=='\t' && roster) { roster=0; return; }
     if(key>0 && key<27 && keys[action_for('a'+key-1)]) release_button('a'+key-1);
     if(key<128) release_button(normal_key(key));
 }
@@ -1276,7 +1349,7 @@ static void fire_press(void) {
     if(!game.fallen && !grapple_busy(&enemies) && !game.frenzy && !infection_warning(&game)) {
         fire_held=1;
         if(lan.role==LAN_HOST || (enemies.wave.enabled && !lan.role)) local_input.actions|=LAN_FIRE;
-        else if(lan.role==LAN_GUEST) { if(lan.ready) lan.outgoing.actions|=LAN_FIRE; }
+        else if(lan.role==LAN_GUEST) { if(lan.ready) { lan.outgoing.actions|=LAN_FIRE; predict_shot(); } }
         else enemies_fire(&enemies,&game,&world);
     }
 }
@@ -1348,6 +1421,9 @@ static void load_sensitivity(void) {
         for(int j=0;j<i;j++) if(codes[j]==codes[i]) valid=0;
     }
     if(valid) for(int i=0;i<BIND_COUNT;i++) bindings[i].button=codes[i];
+    unsigned mask;
+    if(fscanf(f," options %u",&mask)==1)
+        for(int i=0;i<OPTION_COUNT;i++) option[i]=(mask>>i)&1u;
     fclose(f);
 }
 static void save_sensitivity(void) {
@@ -1355,10 +1431,14 @@ static void save_sensitivity(void) {
     if(f) {
         fprintf(f,"%d\n",sensitivity);
         for(int i=0;i<BIND_COUNT;i++) fprintf(f,"%d\n",bindings[i].button);
+        unsigned mask=0;
+        for(int i=0;i<OPTION_COUNT;i++) mask|=(unsigned)option[i]<<i;
+        fprintf(f,"options %u\n",mask);
         fclose(f);
     }
 }
 static void reset_match(void) {
+    local_cadence=local_flash=0;
     world_init(&world); game_init(&game); enemies_init(&enemies,(unsigned)time(NULL));
     memset(smoke,0,sizeof smoke);
     local_input=(LanInput){0}; accumulator=smoke_clock=0;
@@ -1420,7 +1500,7 @@ static void menu_key(unsigned char key) {
         return;
     }
     if(key==27) {
-        if(screen==CONTROLS) screen=SETTINGS;
+        if(screen==CONTROLS || screen==OPTIONS) screen=SETTINGS;
         else if(screen==SETTINGS) screen=settings_back;
         else if(screen==SESSION) screen=PAUSE;
         else if(screen==PAUSE || screen==SHOP) resume_game();
@@ -1460,8 +1540,18 @@ static void menu_click(int px,int py) {
         else if(row_hit(x,y,211)) { settings_back=HOME; screen=SETTINGS; }
         else if(row_hit(x,y,154)) glutLeaveMainLoop();
         break;
+    case OPTIONS:
+        for(int i=0;i<OPTION_COUNT;i++) if(button_hit(x,y,228+256*(i%2),379-58*(i/2),248,46)) {
+            option[i]=!option[i]; save_sensitivity(); return;
+        }
+        if(button_hit(x,y,228,120,248,46)) {
+            for(int i=0;i<RUN_TOGGLE;i++) option[i]=0;
+            save_sensitivity();
+        } else if(button_hit(x,y,484,120,248,46)) screen=SETTINGS;
+        break;
     case SETTINGS:
-        if(button_hit(x,y,340,282,280,38)) adjust_sensitivity((int)(25+(x-340)*275/280));
+        if(row_hit(x,y,386)) screen=OPTIONS;
+        else if(button_hit(x,y,340,282,280,38)) adjust_sensitivity((int)(25+(x-340)*275/280));
         else if(row_hit(x,y,225)) adjust_sensitivity(100);
         else if(row_hit(x,y,168)) screen=CONTROLS;
         else if(row_hit(x,y,111)) screen=settings_back;
@@ -1610,24 +1700,36 @@ static void menu_draw(void) {
     glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity(); gluOrtho2D(0,960,0,600);
     glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity();
     glDisable(GL_DEPTH_TEST); glDisable(GL_FOG);
-    if(screen==HOME||screen==CONTROLS||(screen==SETTINGS && settings_back==HOME)||screen==MULTIPLAYER) rect(0,0,960,600,.037f,.053f,.045f);
+    if(screen==HOME||screen==OPTIONS||screen==CONTROLS||(screen==SETTINGS && settings_back==HOME)||screen==MULTIPLAYER) rect(0,0,960,600,.037f,.053f,.045f);
     rect(207,85,546,430,.058f,.079f,.066f);
     rect(207,514,546,2,.59f,.50f,.27f);
     glColor3f(.93f,.86f,.65f);
-    const char *title=screen==HOME?"A CASA":screen==CONTROLS?"CONTROLES":screen==SETTINGS?"CONFIGURACOES":
+    const char *title=screen==HOME?"A CASA":screen==CONTROLS?"CONTROLES":screen==OPTIONS?"GRAFICOS E MOVIMENTO":screen==SETTINGS?"CONFIGURACOES":
         screen==PAUSE?"PAUSA":screen==SHOP?"LOJA DA PREPARACAO":screen==SESSION?"DADOS DA PARTIDA":
         screen==ROUTE?(enemies.campaign.phase==ROUTE_FAILED?"EXPEDICAO ENCERRADA":"ESCOLHA O PROXIMO DESTINO"):"MULTIPLAYER";
     if(screen!=INVENTORY && screen!=TEAMS) menu_center(452,title,GLUT_BITMAP_TIMES_ROMAN_24);
     if(screen==TEAMS) draw_teams();
     else if(screen==INVENTORY) inventory_draw();
     else if(screen==HOME) {
-        menu_center(400,"v0.0.4",GLUT_BITMAP_HELVETICA_12);
+        menu_center(400,"v0.0.5",GLUT_BITMAP_HELVETICA_12);
 #ifdef _WIN32
         menu_center(113,update_label(),GLUT_BITMAP_HELVETICA_12);
 #endif
         menu_button(320,325,320,"Jogo solo",1); menu_button(320,268,320,"Multiplayer",1);
         menu_button(320,211,320,"Configuracoes",1); menu_button(320,154,320,"Sair",1);
+    } else if(screen==OPTIONS) {
+        const char *names[]={"Luz e sombras","Texturas","Particulas","Chuva","Destrocos","Detalhes do mapa","Correr","Agachar"};
+        for(int i=0;i<OPTION_COUNT;i++) {
+            int x=228+256*(i%2),y=379-58*(i/2),on=option[i];
+            menu_button(x,y,248,names[i],1);
+            glColor3f(on?.53f:.82f,on?.89f:.71f,on?.63f:.52f);
+            menu_text(x+177,y+18,i>=RUN_TOGGLE?(on?"ALTERNAR":"SEGURAR"):(on?"SIM":"NAO"),GLUT_BITMAP_HELVETICA_12);
+        }
+        glColor3f(.78f,.81f,.70f);
+        menu_center(181,"Ao alternar a corrida, solte todas as direcoes para voltar a andar.",GLUT_BITMAP_HELVETICA_12);
+        menu_button(228,120,248,"Modo leve",1); menu_button(484,120,248,"Voltar",1);
     } else if(screen==SETTINGS) {
+        menu_button(320,386,320,"Graficos e movimento",1);
         char label[64]; snprintf(label,sizeof label,"Sensibilidade do mouse  %d%%",sensitivity);
         menu_center(355,label,GLUT_BITMAP_HELVETICA_18);
         rect(340,299,280,6,.19f,.23f,.18f);

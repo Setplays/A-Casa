@@ -994,7 +994,16 @@ static void rag_tick(Zombie *z,const RagWorld *scene,World *w,float dt) {
     float floor=rag_floor(scene,hip[0],hip[2],hip[1]+.01f);
     z->x=hip[0]; z->z=hip[2];
     z->elevation=fmaxf(0,hip[1]-.30f*size);
-    if(z->tethered || z->state!=Z_RAGDOLL || z->age<1.30f || hip[1]>floor+.58f*size) return;
+    if(z->state!=Z_RAGDOLL) return;
+    /* Apoio de uma parte ainda ligada ao corpo. Nao conte membros soltos. */
+    int supported=0;
+    for(int i=0;i<RAGDOLL_PARTS && !supported;i++) if(!rag_detached(z,i)) {
+        const float *p=z->rag_points[i].pos;
+        float top=rag_floor(scene,p[0],p[2],p[1]+.01f);
+        supported=p[1]-top<=rag_radius[i]*size+.055f;
+    }
+    if(z->tethered || !supported) { z->age=0; return; }
+    if(z->age<1.30f || hip[1]>floor+.58f*size) return;
     static const float offsets[][2]={{0,0},{.36f,0},{0,.36f},{-.36f,0},{0,-.36f},
                                     {.32f,.32f},{-.32f,.32f},{-.32f,-.32f},{.32f,-.32f}};
     int choices=z->age>2.f?(int)(sizeof offsets/sizeof offsets[0]):1;

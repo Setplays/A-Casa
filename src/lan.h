@@ -10,7 +10,7 @@
 #define LAN_PLAYERS PARTY_SIZE
 #define TEAM_CAP (LAN_PLAYERS/2)
 enum { SIDE_PENDING, SIDE_BLUE, SIDE_RED, SIDE_WATCH };
-#define LAN_MOVE_HISTORY 42
+#define LAN_MOVE_HISTORY 64
 #define LAN_TICK (1.0f/120)
 #define LAN_REVIVE_SECONDS 3.0f
 enum { LAN_OFF, LAN_HOST, LAN_GUEST };
@@ -41,6 +41,11 @@ typedef struct {
 typedef struct {
     uintptr_t socket;
     float send_clock, idle;
+    uint32_t probe,echo,damage,epoch,pending_damage,pending_epoch;
+    double probe_time, ping_ms;
+    unsigned held;
+    float forward,side;
+    int measuring;
     unsigned char rx[LAN_FRAME], tx[LAN_FRAME];
     size_t used, sent, length;
     LanInput incoming;
@@ -73,6 +78,8 @@ typedef struct {
     uintptr_t listener;
     int role, connected, ready, connecting, slot;
     float elapsed;
+    unsigned ping[LAN_PLAYERS];
+    unsigned char scratch[LAN_FRAME];
     LanPeer peers[LAN_PLAYERS];
     LanMember members[LAN_PLAYERS];
     LanInput outgoing;

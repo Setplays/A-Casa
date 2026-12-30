@@ -3,7 +3,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <ctype.h>
-#define GAME_VERSION "0.0.4"
+#define GAME_VERSION "0.0.5"
 #define SETUP_NAME "A_Casa_Setup.exe"
 typedef struct { char tag[40],hash[65]; } Release;
 

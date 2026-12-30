@@ -192,12 +192,15 @@ static void test_delayed_network(void) {
     keys.actions=LAN_RESET; tick(1); keys.actions=0;
     ea.wave.enabled=ea.spawning=0; tick(30);
     assert(host.peers[1].length<1600);
+    assert(host.ping[1] && guest.ping[1]);
+    guest.peers[0].send_clock=0;
     float start_x=b.x;
     guest.outgoing.yaw=-90;
     guest.outgoing.side=1;
     /* Os comandos e as atualizacoes passam 180 ms em transito. */
     for(int i=0;i<22;i++) {
         lan_poll(&guest,&b,&wb,&eb,LAN_TICK);
+        if(!i) assert(guest.peers[0].side==1 && guest.peers[0].sent==guest.peers[0].length);
         lan_host_step(&host,&a,&wa,&ea,&keys,LAN_TICK);
     }
     Game view=lan_view_game(&guest,&b,&wb);
@@ -321,9 +324,14 @@ static void test_capacity(void) {
     assert(lan_start(&guest,LAN_GUEST,"127.0.0.1",LAN_PORT+1));
     tick(40);
     for(int i=0;i<14;i++) connect_extra(i);
+    const unsigned char *buf=host.peers[1].tx;
+    size_t raw=8+((unsigned)buf[8]<<24)+((unsigned)buf[9]<<16)+((unsigned)buf[10]<<8)+buf[11];
+    printf("Horda, 16 pessoas em preparacao: %zu -> %zu bytes por quadro.\n",raw,host.peers[1].length);
+    assert(raw<=LAN_FRAME && host.peers[1].length<raw);
     assert(ea.wave.players==16 && extra[13].slot==15 && strstr(guest.status,"16/16"));
     for(int i=0;i<16;i++) {
         assert(extra[13].members[i].active);
+        if(i) assert(host.ping[i]>0 && extra[13].ping[i]>0);
         for(int j=0;j<i;j++) {
             Game *x=&host.members[i].game,*y=&host.members[j].game;
             assert(hypotf(x->x-y->x,x->z-y->z)>.6f);
@@ -375,6 +383,13 @@ int main(void) {
     tick(20);
     assert(b.fallen && eb.zombies[MAX_ZOMBIES+1].ragdoll==1 && eb.health==100);
     assert(b.z<6.6f && !guest.prediction.running);
+    Zombie *air=&ea.zombies[MAX_ZOMBIES+1];
+    for(int i=0;i<RAGDOLL_PARTS;i++) {
+        air->rag_points[i].pos[1]+=5;
+        air->rag_points[i].previous[1]+=5;
+    }
+    air->age=3.2f; tick(1);
+    assert(air->ragdoll==1 && air->age==0);
     guest.outgoing.actions=LAN_FIRE; tick(15); assert(b.magazine==12);
     int getting_up=0;
     for(int j=0;j<460 && b.fallen;j++) { tick(1); getting_up|=b.fallen==2; }
