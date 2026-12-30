@@ -1,0 +1,34 @@
+name: Validar pacote e publicar A Casa v0.0.5
+on:
+  push:
+    branches: ['publish/0.0.5-package']
+permissions:
+  contents: write
+jobs:
+  pacote:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testar lógica e rede
+        run: make -j2 test
+      - name: Validar o pacote de Windows x64
+        run: |
+          echo 'd1d477fb70cb85394e92f6d66e8bbc9ccc852b9e05adb3dc8797cbafd0b7a350  A_Casa_Setup.exe' | sha256sum -c -
+          7z x -y -o"$RUNNER_TEMP/pacote" A_Casa_Setup.exe
+          cd "$RUNNER_TEMP/pacote"
+          echo '92974180782def8c14211b7b3e3f389c826eaf9527e1fcbdc7b35357d8442b7c  a_casa.exe' | sha256sum -c -
+          test -s Licenca_FreeGLUT.txt
+      - name: Publicar uma vez e conferir o download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Setplays/A-Casa
+        run: |
+          if ! gh release view v0.0.5 >/dev/null 2>&1; then
+            gh release create v0.0.5 A_Casa_Setup.exe --target f264563bf479d9c57bef058f874a8c594cad0dba --title "A Casa v0.0.5 — Rede, híbridos e desempenho" --notes-file RELEASE.md
+          fi
+          gh release download v0.0.5 -p A_Casa_Setup.exe --dir "$RUNNER_TEMP/baixado"
+          cd "$RUNNER_TEMP/baixado"
+          echo 'd1d477fb70cb85394e92f6d66e8bbc9ccc852b9e05adb3dc8797cbafd0b7a350  A_Casa_Setup.exe' | sha256sum -c -
