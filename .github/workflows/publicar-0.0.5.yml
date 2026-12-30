@@ -1,0 +1,58 @@
+name: Publicar A Casa v0.0.5
+on:
+  push:
+    branches: ['publish/0.0.5']
+permissions:
+  contents: write
+concurrency: publicar-a-casa-005
+jobs:
+  publicar:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Testar instalação em Windows x64 e comparar o executável
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path ./A_Casa_Setup.exe).Path
+          if ((Get-FileHash $setup).Hash -ne 'd1d477fb70cb85394e92f6d66e8bbc9ccc852b9e05adb3dc8797cbafd0b7a350') { throw 'Instalador divergente' }
+          $dir = Join-Path $env:RUNNER_TEMP 'A Casa'
+          $proc = Start-Process $setup -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Falha no instalador' }
+          $game = Join-Path $dir 'a_casa.exe'
+          if ((Get-FileHash $game).Hash -ne '92974180782def8c14211b7b3e3f389c826eaf9527e1fcbdc7b35357d8442b7c') { throw 'Executavel divergente' }
+      - name: Publicar a versão estável
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Setplays/A-Casa
+        shell: pwsh
+        run: |
+          gh release create v0.0.5 A_Casa_Setup.exe --target f264563bf479d9c57bef058f874a8c594cad0dba --title "A Casa v0.0.5 — Rede, híbridos e desempenho" --notes-file RELEASE.md
+      - name: Conferir consulta HTTPS e download pelo jogo instalado
+        shell: pwsh
+        run: |
+          $game = Join-Path $env:RUNNER_TEMP 'A Casa/a_casa.exe'
+          foreach ($delay in 5, 15, 30) {
+            Start-Sleep -Seconds $delay
+            $check = Start-Process $game -ArgumentList '--verify-release' -Wait -PassThru
+            Write-Host "Retorno do atualizador: $($check.ExitCode)"
+            if ($check.ExitCode -eq 0) { exit 0 }
+          }
+          throw 'Falha ao verificar os dados ou baixar a versao publicada'
+      - name: Verificar download da atualização a partir da v0.0.4
+        shell: pwsh
+        run: |
+          $prev = Join-Path $env:RUNNER_TEMP 'prev.exe'
+          Invoke-WebRequest 'https://github.com/Setplays/A-Casa/releases/download/v0.0.4/A_Casa_Setup.exe' -OutFile $prev
+          if ((Get-FileHash $prev).Hash -ne 'bbf1d8a89cf510a59e520375a7883b512b01382cfd86788e612dc0823d93a29d') { throw 'Instalador anterior divergente' }
+          $dir = Join-Path $env:RUNNER_TEMP 'versao-anterior'
+          $result = Start-Process $prev -ArgumentList "/S /D=$dir" -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw 'Erro ao instalar versao anterior' }
+          $old = Join-Path $dir 'a_casa.exe'
+          if ((Get-FileHash $old).Hash -ne '522952305f80e93498a11e9271a54585f9caf28dd5ca1adf0d50582c84bdae2b') { throw 'Executavel anterior divergente' }
+          $meta = Invoke-RestMethod 'https://api.github.com/repos/Setplays/A-Casa/releases/latest'
+          if ($meta.tag_name -ne 'v0.0.5') { throw 'Versao publicada nao aparece como latest' }
+          $check = Start-Process $old -ArgumentList '--verify-release' -Wait -PassThru
+          if ($check.ExitCode -ne 0) { throw "Erro do atualizador anterior $($check.ExitCode)" }
